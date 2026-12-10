@@ -67,7 +67,7 @@ def test_gutschrift_mit_null_prozent_nimmt_satz_der_rechnung():
     b, _ = lauf([z(art="GS", belegnr="E-DE-1", bezug_re="R-DE-1", steuersatz="0.00", re_steuersatz="19.00", brutto="5"),
                  z(art="GS", belegnr="GS/2", steuersatz="0.00", brutto="5")])
     k = {x.belegfeld1: x for x in b}
-    assert k["E-DE-1"].gegenkonto == "4400" and "Leistungsdatum" not in k["E-DE-1"].extra
+    assert k["E-DE-1"].gegenkonto == "4400" and k["E-DE-1"].extra["Leistungsdatum"] == "30092026"
     assert k["GS/2"].gegenkonto == "4100"
 
 
