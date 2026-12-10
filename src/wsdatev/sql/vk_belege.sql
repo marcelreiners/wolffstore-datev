@@ -45,7 +45,7 @@ UNION ALL
 SELECT CASE WHEN g.nStornoTyp = 1 THEN 'SR' ELSE 'GS' END, g.cGutschriftNr, ISNULL(r.cExterneAuftragsnummer, ''),
        CONVERT(varchar(10), g.dErstellt, 120), ISNULL(CONVERT(varchar(10), r.dLeistungsdatum, 120), ''),
        CONVERT(varchar(12), ISNULL(g.kPlattform, 0)), CONVERT(varchar(3), ISNULL(g.nIstExtern, 0)),
-       COALESCE(r.cKundennr, k.cKundenNr, ''), CONVERT(varchar(12), ISNULL(r.kKundengruppe, 0)),
+       COALESCE(r.cKundennr, k.cKundenNr, ''), CONVERT(varchar(12), COALESCE(r.kKundengruppe, k.kKundengruppe, 0)),
        CONVERT(varchar(12), ISNULL(r.kZahlungsart, 0)), ISNULL(NULLIF(r.cZahlungsart, ''), ISNULL(za.cName, '')),
        CONVERT(varchar(12), ISNULL(k.nDebitorennr, 0)),
        ISNULL((SELECT TOP 1 la.cISO FROM Rechnung.tRechnungAdresse la WHERE la.kRechnung = r.kRechnung

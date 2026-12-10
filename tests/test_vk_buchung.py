@@ -79,3 +79,13 @@ def test_nullbelege_und_zeitraum():
 def test_unbekanntes_oss_land_ist_fehler():
     _, f = lauf([z(lieferland="FR")])
     assert f and f[0].art == "fehler"
+
+
+def test_null_prozent_rechnung_vor_kundengruppe_gutschrift_nach_kundengruppe():
+    b, _ = lauf([z(belegnr="RE/30", kundengruppe="3", steuersatz="0.00", steuereinstellung="10"),
+                 z(art="GS", belegnr="GS/31", kundengruppe="3", steuersatz="0.00", brutto="3"),
+                 z(art="GS", belegnr="028-9", plattform="51", ext_auftrag="028-9", bezug_re="RE/32", brutto="3")])
+    k = {x.belegfeld1: x for x in b}
+    assert k["RE/30"].gegenkonto == "4100"
+    assert k["GS/31"].gegenkonto == "4409" and "Leistungsdatum" not in k["GS/31"].extra
+    assert k["028-9"].belegfeld2 == "" and k["028-9"].extra["Leistungsdatum"] == "30092026"

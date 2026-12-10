@@ -74,7 +74,7 @@ def _int(s: str) -> int:
         return 0
 
 
-def erloeskonto(z: dict[str, str], vk: dict[str, Any]) -> tuple[str | None, str, str]:
+def erloeskonto(z: dict[str, str], vk: dict[str, Any], gutschrift: bool = False) -> tuple[str | None, str, str]:
     """(Konto, EU-Land/UStID, EU-Steuersatz) oder (None, Grund, '')."""
     land = (z.get("lieferland") or "").strip().upper()
     einst = _int(z.get("steuereinstellung", "0"))
@@ -90,7 +90,11 @@ def erloeskonto(z: dict[str, str], vk: dict[str, Any]) -> tuple[str | None, str,
         if not oss:
             return None, f"Kein OSS-Konto für {land}", ""
         return str(oss[0]), DATEV_LAND.get(land, land), f"{_dez(oss[1]):.2f}".replace(".", ",")
-    if _int(z.get("kundengruppe", "0")) in vk.get("b2b_kundengruppen", []):
+    # Rechnung mit 0 % im Inland: 4100 vor der Kundengruppe (JTL2Datev); Gutschriften tragen im
+    # Kopf oft 0 %, dort entscheidet die Kundengruppe
+    if not gutschrift and _dez(satz) == 0:
+        pass
+    elif _int(z.get("kundengruppe", "0")) in vk.get("b2b_kundengruppen", []):
         return str(vk["b2b_konto"]), "", ""
     konto = {_satz(k): v for k, v in (vk.get("inland_konten") or {}).items()}.get(satz)
     if konto is None:
@@ -125,17 +129,18 @@ def baue_buchungen(
         if gutschrift and _dez(z.get("steuersatz")) == 0 and (z.get("re_steuersatz") or "").strip():
             # Gutschrift mit 0 % im Kopf: Steuersatz der Ursprungsrechnung (wie JTL2Datev)
             z = {**z, "steuersatz": z["re_steuersatz"]}
-        konto, eu_land, eu_satz = erloeskonto(z, vk)
+        konto, eu_land, eu_satz = erloeskonto(z, vk, gutschrift)
         if konto is None:
             befunde.append(Befund("fehler", f"{nr}: {eu_land}", betrag))
             continue
+        amazon = (z.get("plattform") or "").strip() in {str(x) for x in vk.get("amazon_plattformen", [])}
         beleg1 = nr
-        if (z.get("plattform") or "").strip() in {str(x) for x in vk.get("amazon_plattformen", [])} \
-                and z.get("ext_auftrag"):
+        if amazon and z.get("ext_auftrag"):
             beleg1 = z["ext_auftrag"].strip().replace("_", "-")
         sh = "H" if (gutschrift) == (betrag > 0) else "S"
         extra = {"Festschreibung": "0"}
-        if not gutschrift:
+        if not gutschrift or (z.get("bezug_re") or "").strip():
+            # Gutschrift: Leistungsdatum der Ursprungsrechnung, ohne Rechnung leer
             extra["Leistungsdatum"] = (_tag(z.get("leistungsdatum", "")) or _tag(z["belegdatum"])).strftime("%d%m%Y")
         if eu_land:
             extra["EU-Land und UStID (Bestimmung)"] = eu_land
@@ -144,15 +149,16 @@ def baue_buchungen(
         info = [("Auftrag", z.get("auftragsnr", "")), ("Externerauftrag", z.get("ext_auftrag", "")),
                 ("KundenNr", z.get("kundennr", "")), ("Kundenname", z.get("kundenname", "")),
                 ("Zahlungsart", z.get("zahlungsart_name", "")), ("", ""),
-                ("geliefert aus", vk.get("inland", "DE")), ("geliefert nach", DATEV_LAND.get(z.get("lieferland", ""), z.get("lieferland", "")))]
+                ("geliefert aus", vk.get("inland", "DE")), ("geliefert nach", DATEV_LAND.get(z.get("lieferland") or "", z.get("lieferland") or "")
+                                    or vk.get("inland", "DE"))]
         for i, (a, inhalt) in enumerate(info, start=1):
-            if a and inhalt:
+            if a and (inhalt or a == "Kundenname"):
                 extra[f"Zusatzinformation - Art {i}"] = a
                 extra[f"Zusatzinformation- Inhalt {i}"] = (inhalt or "")[:210]
         buchungen.append(Buchung(
             umsatz=abs(betrag), soll_haben=sh, konto=debitor, gegenkonto=konto,
             belegdatum=_tag(z["belegdatum"]), belegfeld1=beleg1[:36],
-            belegfeld2=(z.get("bezug_re") or "")[:36] if gutschrift else "",
+            belegfeld2=(z.get("bezug_re") or "")[:36] if gutschrift and not amazon else "", wkz="",
             buchungstext=(z.get("kundenname") or "")[:60], extra=extra))
     buchungen.sort(key=lambda b: (b.belegdatum, b.belegfeld1))
     return buchungen, befunde
