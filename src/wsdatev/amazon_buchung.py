@@ -17,7 +17,7 @@ Buchungsschema wie bisher JTL2Datev (geprüft am Amazon-Stapel 10/2026):
 from __future__ import annotations
 
 import csv
-from collections import defaultdict
+from collections import Counter, defaultdict
 from dataclasses import dataclass
 from datetime import date, datetime
 from decimal import Decimal
@@ -145,23 +145,38 @@ def baue_buchungen(
     von: date,
     bis: date,
     debitor: str = "20001",
+    auszahlung_nach: str = "letzte_position",
 ) -> tuple[list[Buchung], list[Befund]]:
-    """Positionen mit Buchungsdatum in [von, bis] und Auszahlungen in [von, bis] buchen."""
+    """Positionen mit Buchungsdatum in [von, bis] und Auszahlungen in [von, bis] buchen.
+
+    ``auszahlung_nach``: "letzte_position" (wie JTL2Datev: Tag der spätesten Position der
+    Abrechnung) oder "einzahlung" (Einzahlungsdatum laut Abrechnungskopf).
+    """
     befunde: list[Befund] = []
     summen: dict[tuple, Decimal] = defaultdict(Decimal)
-    marktplatz_je_settlement: dict[str, str] = {}
+    positionen = list(positionen)
+
+    # Je Abrechnung: häufigster Marktplatz (für Positionen ohne Marktplatz und die Auszahlung)
+    # und das späteste Buchungsdatum (JTL2Datev bucht die Auszahlung an diesem Tag).
+    zaehler: dict[str, Counter] = defaultdict(Counter)
+    letzte_pos: dict[str, date] = {}
+    for p in positionen:
+        sid = p["settlement_id"]
+        if p.get("marketplace"):
+            zaehler[sid][p["marketplace"]] += 1
+        t = _datum(p["posted_date"])
+        letzte_pos[sid] = max(letzte_pos.get(sid, t), t)
+    marktplatz_je_settlement = {sid: c.most_common(1)[0][0] for sid, c in zaehler.items()}
 
     for p in positionen:
         tag = _datum(p["posted_date"])
-        mp = p.get("marketplace", "")
-        if mp:
-            marktplatz_je_settlement.setdefault(p["settlement_id"], mp)
+        mp = p.get("marketplace", "") or marktplatz_je_settlement.get(p["settlement_id"], "")
         if not (von <= tag <= bis):
             continue
         betrag = _betrag(p["amount"])
         if betrag == 0:
             continue
-        eintrag = marktplatz_eintrag(kontierung, mp or marktplatz_je_settlement.get(p["settlement_id"], ""))
+        eintrag = marktplatz_eintrag(kontierung, mp)
         if eintrag is None:
             befunde.append(Befund("fehler", f"Kein Geldkonto für Marktplatz {mp!r}", betrag))
             continue
@@ -183,7 +198,13 @@ def baue_buchungen(
         summen[(tag, str(eintrag["LEDGER"]), gegen, bu, beleg, art)] += betrag
 
     for k in koepfe:
-        tag = _datum(k["deposit_date"])
+        if auszahlung_nach == "letzte_position":
+            if k["settlement_id"] not in letzte_pos:
+                befunde.append(Befund("warnung", f"Auszahlung {k['settlement_id']} ohne Positionen"))
+                continue
+            tag = letzte_pos[k["settlement_id"]]
+        else:
+            tag = _datum(k["deposit_date"])
         if not (von <= tag <= bis):
             continue
         mp = marktplatz_je_settlement.get(k["settlement_id"], "Amazon.de")

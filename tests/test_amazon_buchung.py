@@ -21,7 +21,7 @@ def test_bestellung_gebuehr_auszahlung():
          pos("Order", "ItemPrice", "Principal", "9.99", tag="2026-11-02 08:00:00")]
     k = [{"settlement_id": "S1", "kuser": "3", "deposit_date": "2026-10-20", "total_amount": "17.53",
           "currency": "EUR"}]
-    b, f = baue_buchungen(p, k, KONT, date(2026, 10, 1), date(2026, 10, 31))
+    b, f = baue_buchungen(p, k, KONT, date(2026, 10, 1), date(2026, 10, 31), auszahlung_nach="einzahlung")
     assert not f
     z = {(x.gegenkonto, x.soll_haben, x.bu_schluessel): x.umsatz for x in b}
     assert z[("20001", "S", "")] == Decimal("23.80")
@@ -55,3 +55,13 @@ def test_erstattung_getrennt_und_neue_typen():
     assert deb == [("H", Decimal("20.00")), ("S", Decimal("20.00"))]
     assert any(x.gegenkonto == "5904" and x.bu_schluessel == "401" for x in b)
     assert any(x.gegenkonto == "1463" and x.bu_schluessel == "" for x in b)
+
+
+def test_auszahlung_am_tag_der_letzten_position():
+    p = [pos("Order", "ItemPrice", "Principal", "10.00", tag="2026-09-29 10:00:00")]
+    k = [{"settlement_id": "S1", "kuser": "3", "deposit_date": "2026-10-01", "total_amount": "10.00",
+          "currency": "EUR"}]
+    b, _ = baue_buchungen(p, k, KONT, date(2026, 10, 1), date(2026, 10, 31))
+    assert not [x for x in b if x.gegenkonto == "1463"]
+    b, _ = baue_buchungen(p, k, KONT, date(2026, 9, 1), date(2026, 9, 30))
+    assert [x.belegdatum for x in b if x.gegenkonto == "1463"] == [date(2026, 9, 29)]
