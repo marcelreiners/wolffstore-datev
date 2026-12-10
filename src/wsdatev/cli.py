@@ -49,9 +49,17 @@ def main(argv: list[str] | None = None) -> int:
     pp.add_argument("--kontierung", type=Path, default=Path("config/kontierung_jtl2datev.yaml"))
     pp.add_argument("--ziel", type=Path, default=None)
 
+    ot = sub.add_parser("export-otto", help="OTTO-Kontoauszug (CSV aus dem Partnerportal) als EXTF-Stapel")
+    ot.add_argument("--monat", required=True, help="JJJJ-MM")
+    ot.add_argument("--datei", type=Path, required=True, help="Kontoauszug_JJJJ-MM-01_JJJJ-MM-TT.csv")
+    ot.add_argument("--kontierung", type=Path, default=Path("config/kontierung_jtl2datev.yaml"))
+    ot.add_argument("--ziel", type=Path, default=None)
+
     args = p.parse_args(argv)
     if args.befehl == "export-amazon":
         return _export_amazon(args)
+    if args.befehl == "export-otto":
+        return _export_otto(args)
     if args.befehl == "export-paypal":
         return _export_paypal(args)
     if args.befehl == "abruf":
@@ -219,3 +227,19 @@ def _export_vk(args: argparse.Namespace) -> int:
     for b in befunde[:60]:
         print(f"  {b.art}: {b.text} ({b.betrag})")
     return 1 if fehler else 0
+
+
+def _export_otto(args: argparse.Namespace) -> int:
+    import yaml
+
+    from wsdatev import otto_buchung as ob
+
+    j, m, von, bis = _monat(args.monat)
+    kont = yaml.safe_load(args.kontierung.read_text(encoding="utf-8"))
+    buchungen, befunde = ob.baue_buchungen(ob.lese_kontoauszug(args.datei), kont["otto"], von, bis)
+    ziel = args.ziel or Path("exports") / f"EXTF_OTTO_{args.monat}.csv"
+    _schreibe(ziel, kont, j, m, von, bis, buchungen, "OTTO")
+    print(f"{len(buchungen)} Buchungen -> {ziel}; {len(befunde)} Fehler")
+    for b in befunde[:60]:
+        print(f"  {b.art}: {b.text} ({b.betrag})")
+    return 1 if befunde else 0

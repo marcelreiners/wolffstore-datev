@@ -1780,6 +1780,7 @@ otto:
   korrektur_ust: 3630
   zinsen: 7110
   clearing: 3630
+  gebuehren_bu: '401'
 paypal:
   geldkonto: 1867
   bank: 1467

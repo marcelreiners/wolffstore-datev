@@ -6,7 +6,10 @@
 WITH re AS (
   SELECT r.kRechnung, r.cRechnungsnr, r.dErstellt, r.dLeistungsdatum, r.kPlattform, r.nStorno,
          r.nIstExterneRechnung, r.cExterneAuftragsnummer, r.kKunde, r.cKundennr, r.kKundengruppe,
-         r.kZahlungsart, r.cZahlungsart, r.nSteuereinstellung,
+         COALESCE(r.kZahlungsart,
+         (SELECT TOP 1 zz.kZahlungsart FROM dbo.tZahlung zz WHERE zz.kRechnung = r.kRechnung AND zz.kZahlungsart IS NOT NULL ORDER BY zz.kZahlung),
+         (SELECT TOP 1 aa.kZahlungsart FROM Verkauf.tAuftragRechnung arr JOIN Verkauf.tAuftrag aa ON aa.kAuftrag = arr.kAuftrag
+          WHERE arr.kRechnung = r.kRechnung AND aa.kZahlungsart IS NOT NULL)) AS kZahlungsart, r.cZahlungsart, r.nSteuereinstellung,
          CASE WHEN ISNULL(r.cKundeUstId, '') <> '' THEN 1 ELSE 0 END AS hat_ustid,
          ISNULL(r.cKundeUstId, '') AS ustid
   FROM Rechnung.tRechnung r
@@ -46,14 +49,18 @@ SELECT CASE WHEN g.nStornoTyp = 1 THEN 'SR' ELSE 'GS' END, g.cGutschriftNr, ISNU
        CONVERT(varchar(10), g.dErstellt, 120), ISNULL(CONVERT(varchar(10), r.dLeistungsdatum, 120), ''),
        CONVERT(varchar(12), ISNULL(g.kPlattform, 0)), CONVERT(varchar(3), ISNULL(g.nIstExtern, 0)),
        COALESCE(r.cKundennr, k.cKundenNr, ''), CONVERT(varchar(12), COALESCE(r.kKundengruppe, k.kKundengruppe, 0)),
-       CONVERT(varchar(12), ISNULL(r.kZahlungsart, 0)), ISNULL(NULLIF(r.cZahlungsart, ''), ISNULL(za.cName, '')),
+       CONVERT(varchar(12), ISNULL(COALESCE(r.kZahlungsart,
+         (SELECT TOP 1 zz.kZahlungsart FROM dbo.tZahlung zz WHERE zz.kRechnung = r.kRechnung AND zz.kZahlungsart IS NOT NULL ORDER BY zz.kZahlung),
+         (SELECT TOP 1 aa.kZahlungsart FROM Verkauf.tAuftragRechnung arr JOIN Verkauf.tAuftrag aa ON aa.kAuftrag = arr.kAuftrag
+          WHERE arr.kRechnung = r.kRechnung AND aa.kZahlungsart IS NOT NULL)), 0)),
+       ISNULL(NULLIF(r.cZahlungsart, ''), ISNULL(za.cName, '')),
        CONVERT(varchar(12), ISNULL(k.nDebitorennr, 0)),
        ISNULL((SELECT TOP 1 la.cISO FROM Rechnung.tRechnungAdresse la WHERE la.kRechnung = r.kRechnung
                ORDER BY CASE WHEN la.nTyp = 0 THEN 0 ELSE 1 END), ''),
        ISNULL(g.cKundeUstId, ''), CONVERT(varchar(12), ISNULL(r.nSteuereinstellung, 0)),
        CONVERT(varchar(12), CAST(g.fMwSt AS decimal(5, 2))), CONVERT(varchar(40), g.fPreis),
        ISNULL(r.cRechnungsnr, ''),
-       ISNULL((SELECT TOP 1 CONVERT(varchar(12), CAST(p.fMwSt AS decimal(5, 2)))
+       COALESCE((SELECT TOP 1 CONVERT(varchar(12), CAST(p.fMwSt AS decimal(5, 2)))
                FROM Rechnung.tRechnungPosition p JOIN Rechnung.tRechnungPositionEckdaten pe ON pe.kRechnungPosition = p.kRechnungPosition
                WHERE p.kRechnung = r.kRechnung GROUP BY p.fMwSt ORDER BY SUM(pe.fVKBruttoGesamt) DESC),
               (SELECT CONVERT(varchar(12), CAST(MAX(gp.fMwSt) AS decimal(5, 2)))
