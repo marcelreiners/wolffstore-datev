@@ -17,8 +17,14 @@ def main(argv: list[str] | None = None) -> int:
     c.add_argument("neu", type=Path)
     c.add_argument("--bericht", type=Path, default=Path("abgleich.csv"))
 
-    e = sub.add_parser("export-vk", help="Verkaufsbelege eines Monats exportieren (in Arbeit)")
+    e = sub.add_parser("export-vk", help="Verkaufsbelege (Rechnungen/Gutschriften) als EXTF-Stapel")
     e.add_argument("--monat", required=True, help="JJJJ-MM")
+    e.add_argument("--teil", type=int, choices=[0, 1, 2], default=0,
+                   help="1 = 01.-20., 2 = 21.-Monatsende, 0 = ganzer Monat")
+    e.add_argument("--belege", type=Path, help="CSV der JTL-Belege (ohne: direkt aus JTL holen)")
+    e.add_argument("--jtl-skript", type=Path, default=None, help="Pfad zu jtl_query.ps1")
+    e.add_argument("--kontierung", type=Path, default=Path("config/kontierung_jtl2datev.yaml"))
+    e.add_argument("--ziel", type=Path, default=None)
 
     a = sub.add_parser("abruf", help="Rohdaten eines Anbieters für einen Monat lokal abholen")
     a.add_argument("anbieter", choices=["paypal", "amazon"])
@@ -56,8 +62,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"{len(diffs)} Abweichungen. Bericht: {args.bericht}")
         return 1 if diffs else 0
     if args.befehl == "export-vk":
-        print("export-vk ist noch nicht umgesetzt (Phase 1).")
-        return 2
+        return _export_vk(args)
     return 0
 
 
@@ -177,6 +182,40 @@ def _export_paypal(args: argparse.Namespace) -> int:
     fehler = [b for b in befunde if b.art == "fehler"]
     print(f"{len(buchungen)} Buchungen -> {ziel}; {len(fehler)} Fehler, "
           f"{sum(b.art == 'warnung' for b in befunde)} Warnungen")
+    for b in befunde[:60]:
+        print(f"  {b.art}: {b.text} ({b.betrag})")
+    return 1 if fehler else 0
+
+
+def _export_vk(args: argparse.Namespace) -> int:
+    import csv
+    from datetime import date, timedelta
+
+    import yaml
+
+    from wsdatev import vk_buchung as vb
+
+    j, m, von, bis = _monat(args.monat)
+    if args.teil == 1:
+        bis = date(j, m, 20)
+    elif args.teil == 2:
+        von = date(j, m, 21)
+    kont = yaml.safe_load(args.kontierung.read_text(encoding="utf-8"))
+    if not args.belege:
+        from wsdatev import jtl
+
+        sql = jtl.sql_vorlage("vk_belege.sql", von=von, bis=bis + timedelta(days=1))
+        args.belege = jtl.abfrage_csv(sql, Path("exports") / "rohdaten" / "vk" / "jtl" / f"{args.monat}_t{args.teil}.csv",
+                                      args.jtl_skript or jtl.STANDARD_SKRIPT)
+    with args.belege.open(encoding="utf-8-sig", newline="") as fh:
+        zeilen = list(csv.DictReader(fh, delimiter=";"))
+    za = {str(k): str(v) for k, v in (kont.get("debitor_je_zahlungsart") or {}).items()}
+    buchungen, befunde = vb.baue_buchungen(zeilen, kont["vk"], za, von, bis)
+    teil = f"_T{args.teil}" if args.teil else ""
+    ziel = args.ziel or Path("exports") / f"EXTF_VK_{args.monat}{teil}.csv"
+    _schreibe(ziel, kont, j, m, von, bis, buchungen, "VK-Belege")
+    fehler = [b for b in befunde if b.art == "fehler"]
+    print(f"{len(buchungen)} Buchungen -> {ziel}; {len(fehler)} Fehler, {len(befunde) - len(fehler)} Warnungen")
     for b in befunde[:60]:
         print(f"  {b.art}: {b.text} ({b.betrag})")
     return 1 if fehler else 0

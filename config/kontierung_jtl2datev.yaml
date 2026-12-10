@@ -1843,3 +1843,23 @@ debitor_je_zahlungsart:
   81: 20001  # Amazon Payment
   86: 20351  # Kaufland.at
   88: 20550  # Zalando
+# Verkaufsbelege (VK), Regeln aus dem JTL2Datev-Stapel 10/2026 abgeleitet
+vk:
+  standard_debitor: 20000
+  inland: DE
+  drittland: 4120          # Lieferland außerhalb der EU oder Steuereinstellung 20
+  igl: 4125                # EU mit USt-ID oder Steuereinstellung 10
+  steuereinstellung_drittland: [20]
+  steuereinstellung_igl: [10]
+  b2b_kundengruppen: [3, 15]   # JTL-Fulfillment Network, Fulfillment-Kunden Bankeinzug
+  b2b_konto: 4409
+  inland_konten: {'19.00': 4400, '7.00': 4300, '0.00': 4100}
+  oss_konten:              # Konto und Steuersatz je Lieferland (EU ohne USt-ID)
+    AT: [4016, '20']
+    DK: [4003, '25']
+    GR: [4007, '24']
+    IT: [4009, '22']
+    LU: [4013, '17']
+    MT: [4014, '18']
+    NL: [4015, '21']
+  amazon_debitor: 20001    # Belegfeld 1 = Amazon-Bestellnummer statt Rechnungsnummer

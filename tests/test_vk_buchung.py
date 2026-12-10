@@ -1,0 +1,67 @@
+from datetime import date
+
+import yaml
+
+from wsdatev import vk_buchung as vb
+
+VK = yaml.safe_load(open("config/kontierung_jtl2datev.yaml", encoding="utf-8"))["vk"]
+ZA = {"6": "20300", "66": "20001"}
+
+
+def z(**kw):
+    basis = {s: "" for s in vb.SPALTEN}
+    basis.update(art="RE", belegnr="RE/1", belegdatum="2026-10-05", leistungsdatum="2026-09-30",
+                 lieferland="DE", steuersatz="19.00", brutto="119.00", kundengruppe="1", zahlungsart="6",
+                 kunden_debitor="0", steuereinstellung="0")
+    basis.update(kw)
+    return basis
+
+
+def lauf(zeilen):
+    return vb.baue_buchungen(zeilen, VK, ZA, date(2026, 10, 1), date(2026, 10, 20))
+
+
+def kurz(b):
+    return [(x.konto, x.gegenkonto, x.soll_haben, str(x.umsatz), x.belegfeld1, x.belegfeld2) for x in b]
+
+
+def test_inland_debitor_aus_zahlungsart_und_leistungsdatum():
+    b, f = lauf([z()])
+    assert kurz(b) == [("20300", "4400", "S", "119.00", "RE/1", "")]
+    assert b[0].extra["Leistungsdatum"] == "30092026"
+    assert not f
+
+
+def test_kunden_debitor_vorrang_und_b2b():
+    b, _ = lauf([z(kunden_debitor="10172", kundengruppe="15")])
+    assert kurz(b)[0][:2] == ("10172", "4409")
+
+
+def test_gutschrift_haben_mit_bezug_und_storno():
+    b, _ = lauf([z(art="GS", belegnr="GS/9", bezug_re="RE/1", brutto="10.00"),
+                 z(art="SR", belegnr="SR00000000001", bezug_re="RE/2", brutto="5.00", belegnr_x="")])
+    assert ("20300", "4400", "H", "10.00", "GS/9", "RE/1") in kurz(b)
+    assert ("20300", "4400", "H", "5.00", "SR00000000001", "RE/2") in kurz(b)
+
+
+def test_oss_igl_drittland_und_amazon_bestellnummer():
+    b, _ = lauf([z(belegnr="RE/2", lieferland="AT", steuersatz="20.00"),
+                 z(belegnr="RE/3", lieferland="NL", ustid="NL123", steuersatz="0.00"),
+                 z(belegnr="RE/4", lieferland="CH", steuersatz="0.00"),
+                 z(belegnr="RE/5", zahlungsart="66", ext_auftrag="028-1_2")])
+    k = {x.belegfeld1: x for x in b}
+    assert k["RE/2"].gegenkonto == "4016" and k["RE/2"].extra["EU-Land und UStID (Bestimmung)"] == "AT"
+    assert k["RE/2"].extra["EU-Steuersatz (Bestimmung)"] == "20,00"
+    assert k["RE/3"].gegenkonto == "4125" and k["RE/3"].extra["EU-Land und UStID (Bestimmung)"] == "NL123"
+    assert k["RE/4"].gegenkonto == "4120"
+    assert k["028-1-2"].konto == "20001"
+
+
+def test_nullbelege_und_zeitraum():
+    b, _ = lauf([z(brutto="0"), z(belegnr="RE/9", belegdatum="2026-10-21")])
+    assert b == []
+
+
+def test_unbekanntes_oss_land_ist_fehler():
+    _, f = lauf([z(lieferland="FR")])
+    assert f and f[0].art == "fehler"
