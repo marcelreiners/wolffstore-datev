@@ -13,3 +13,8 @@ werden am Ende gesammelt mit dem Steuerberater besprochen (Vorgabe Marcel, 10.12
 | 6 | PayPal | Zahlungen in zwei Teilen (1,00 + Rest) | wsdatev bucht beide Teile auf die Rechnung, JTL2Datev nur den größeren |
 | 7 | Amazon | Auszahlung am Tag der letzten Position statt am Einzahlungstag | wie bisher (Marcel 10.12.) |
 | 8 | Allgemein | Geldkonten je Zahlungsanbieter | wie bisher |
+| 9 | VK | Buchungstext und Zusatzinfo 4 enthielten bisher den Kundennamen. Das Lese-Login für JTL darf die Namensspalten nicht lesen | vorerst leer; Freigabe/Recht nötig, falls gewünscht |
+| 10 | VK | 5 Shop-Rechnungen ohne JTL-Zahlungsart (Text „Kredit-/Debitkarte“ o. ä.) gingen bisher auf 20001, eine Storno-Gutschrift auf 20300 | wsdatev: 20000 (Regel unklar) |
+| 11 | VK | Debitor aus heutigem Kundenstamm: ein Kunde hat inzwischen eine Debitorennummer, bisher 20000 gebucht | wsdatev nimmt den heutigen Stand |
+| 12 | VK | Leistungsdatum in JTL nachträglich geändert (58 Rechnungen in 10/2026 anders als im Alt-Export) | wsdatev nimmt den heutigen Stand |
+| 13 | VK | Debitoren-Stammdaten (Stamm_DebKred) enthalten Personendaten (Adresse, Telefon, E-Mail) | noch nicht gebaut |

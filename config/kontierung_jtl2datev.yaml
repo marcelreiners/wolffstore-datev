@@ -1862,4 +1862,4 @@ vk:
     LU: [4013, '17']
     MT: [4014, '18']
     NL: [4015, '21']
-  amazon_debitor: 20001    # Belegfeld 1 = Amazon-Bestellnummer statt Rechnungsnummer
+  amazon_plattformen: [51] # Belegfeld 1 = Amazon-Bestellnummer statt Belegnummer (RE und GS)

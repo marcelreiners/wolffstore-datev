@@ -30,7 +30,11 @@ EU = {"AT", "BE", "BG", "CY", "CZ", "DE", "DK", "EE", "ES", "FI", "FR", "GR", "H
 
 SPALTEN = ["art", "belegnr", "ext_auftrag", "belegdatum", "leistungsdatum", "plattform", "extern",
            "kundennr", "kundengruppe", "zahlungsart", "zahlungsart_name", "kunden_debitor", "lieferland",
-           "ustid", "steuereinstellung", "steuersatz", "brutto", "bezug_re", "auftragsnr", "kundenname"]
+           "ustid", "steuereinstellung", "steuersatz", "brutto", "bezug_re", "re_steuersatz", "auftragsnr",
+           "kundenname"]
+
+# DATEV erwartet für Griechenland den Mehrwertsteuer-Code EL
+DATEV_LAND = {"GR": "EL"}
 
 
 @dataclass
@@ -78,13 +82,14 @@ def erloeskonto(z: dict[str, str], vk: dict[str, Any]) -> tuple[str | None, str,
     ustid = (z.get("ustid") or "").strip()
     if einst in vk.get("steuereinstellung_drittland", [20]) or (land and land not in EU):
         return str(vk["drittland"]), "", ""
-    if einst in vk.get("steuereinstellung_igl", [10]) or (land != vk.get("inland", "DE") and ustid):
+    inland = land in ("", vk.get("inland", "DE"))
+    if not inland and (einst in vk.get("steuereinstellung_igl", [10]) or ustid):
         return str(vk["igl"]), ustid, ""
     if land and land != vk.get("inland", "DE"):
         oss = (vk.get("oss_konten") or {}).get(land)
         if not oss:
             return None, f"Kein OSS-Konto für {land}", ""
-        return str(oss[0]), land, f"{_dez(oss[1]):.2f}".replace(".", ",")
+        return str(oss[0]), DATEV_LAND.get(land, land), f"{_dez(oss[1]):.2f}".replace(".", ",")
     if _int(z.get("kundengruppe", "0")) in vk.get("b2b_kundengruppen", []):
         return str(vk["b2b_konto"]), "", ""
     konto = {_satz(k): v for k, v in (vk.get("inland_konten") or {}).items()}.get(satz)
@@ -116,19 +121,22 @@ def baue_buchungen(
         debitor = kd if _int(kd) > 0 else debitor_je_zahlungsart.get((z.get("zahlungsart") or "").strip(), "")
         if not debitor:
             debitor = str(vk.get("standard_debitor", 20000))
+        gutschrift = art in ("GS", "SR")
+        if gutschrift and _dez(z.get("steuersatz")) == 0 and (z.get("re_steuersatz") or "").strip():
+            # Gutschrift mit 0 % im Kopf: Steuersatz der Ursprungsrechnung (wie JTL2Datev)
+            z = {**z, "steuersatz": z["re_steuersatz"]}
         konto, eu_land, eu_satz = erloeskonto(z, vk)
         if konto is None:
             befunde.append(Befund("fehler", f"{nr}: {eu_land}", betrag))
             continue
         beleg1 = nr
-        if debitor == str(vk.get("amazon_debitor", "")) and art == "RE" and z.get("ext_auftrag"):
+        if (z.get("plattform") or "").strip() in {str(x) for x in vk.get("amazon_plattformen", [])} \
+                and z.get("ext_auftrag"):
             beleg1 = z["ext_auftrag"].strip().replace("_", "-")
-        gutschrift = art in ("GS", "SR")
         sh = "H" if (gutschrift) == (betrag > 0) else "S"
-        extra = {
-            "Leistungsdatum": (_tag(z.get("leistungsdatum", "")) or _tag(z["belegdatum"])).strftime("%d%m%Y"),
-            "Festschreibung": "0",
-        }
+        extra = {"Festschreibung": "0"}
+        if not gutschrift:
+            extra["Leistungsdatum"] = (_tag(z.get("leistungsdatum", "")) or _tag(z["belegdatum"])).strftime("%d%m%Y")
         if eu_land:
             extra["EU-Land und UStID (Bestimmung)"] = eu_land
         if eu_satz:
@@ -136,9 +144,9 @@ def baue_buchungen(
         info = [("Auftrag", z.get("auftragsnr", "")), ("Externerauftrag", z.get("ext_auftrag", "")),
                 ("KundenNr", z.get("kundennr", "")), ("Kundenname", z.get("kundenname", "")),
                 ("Zahlungsart", z.get("zahlungsart_name", "")), ("", ""),
-                ("geliefert aus", vk.get("inland", "DE")), ("geliefert nach", z.get("lieferland", ""))]
+                ("geliefert aus", vk.get("inland", "DE")), ("geliefert nach", DATEV_LAND.get(z.get("lieferland", ""), z.get("lieferland", "")))]
         for i, (a, inhalt) in enumerate(info, start=1):
-            if a:
+            if a and inhalt:
                 extra[f"Zusatzinformation - Art {i}"] = a
                 extra[f"Zusatzinformation- Inhalt {i}"] = (inhalt or "")[:210]
         buchungen.append(Buchung(

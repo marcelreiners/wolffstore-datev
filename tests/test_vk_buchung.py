@@ -48,13 +48,27 @@ def test_oss_igl_drittland_und_amazon_bestellnummer():
     b, _ = lauf([z(belegnr="RE/2", lieferland="AT", steuersatz="20.00"),
                  z(belegnr="RE/3", lieferland="NL", ustid="NL123", steuersatz="0.00"),
                  z(belegnr="RE/4", lieferland="CH", steuersatz="0.00"),
-                 z(belegnr="RE/5", zahlungsart="66", ext_auftrag="028-1_2")])
+                 z(belegnr="RE/5", zahlungsart="66", ext_auftrag="028-1_2", plattform="51"),
+                 z(belegnr="RE/6", zahlungsart="81", ext_auftrag="AMZ-DE-1", plattform="2"),
+                 z(belegnr="RE/7", lieferland="GR", steuersatz="24.00"),
+                 z(belegnr="RE/8", steuereinstellung="10", steuersatz="0.00")])
     k = {x.belegfeld1: x for x in b}
     assert k["RE/2"].gegenkonto == "4016" and k["RE/2"].extra["EU-Land und UStID (Bestimmung)"] == "AT"
     assert k["RE/2"].extra["EU-Steuersatz (Bestimmung)"] == "20,00"
     assert k["RE/3"].gegenkonto == "4125" and k["RE/3"].extra["EU-Land und UStID (Bestimmung)"] == "NL123"
     assert k["RE/4"].gegenkonto == "4120"
     assert k["028-1-2"].konto == "20001"
+    assert "RE/6" in k
+    assert k["RE/7"].extra["EU-Land und UStID (Bestimmung)"] == "EL"
+    assert k["RE/8"].gegenkonto == "4100"
+
+
+def test_gutschrift_mit_null_prozent_nimmt_satz_der_rechnung():
+    b, _ = lauf([z(art="GS", belegnr="E-DE-1", bezug_re="R-DE-1", steuersatz="0.00", re_steuersatz="19.00", brutto="5"),
+                 z(art="GS", belegnr="GS/2", steuersatz="0.00", brutto="5")])
+    k = {x.belegfeld1: x for x in b}
+    assert k["E-DE-1"].gegenkonto == "4400" and "Leistungsdatum" not in k["E-DE-1"].extra
+    assert k["GS/2"].gegenkonto == "4100"
 
 
 def test_nullbelege_und_zeitraum():
