@@ -33,7 +33,7 @@ ZEIT_TOLERANZ = timedelta(seconds=120)
 
 # Spalten der JTL-Abfrage (sql/paypal_belege.sql)
 BELEG_SPALTEN = ["belegnr", "art", "rechnung", "betrag", "transaktion_id", "ext_auftrag", "zeit_utc",
-                 "zahlungsart", "kunden_debitor"]
+                 "zahlungsart", "kunden_debitor", "zahlung_datum"]
 
 # Ereigniscodes -> Art der Buchung
 ZAHLUNG = "zahlung"        # Kundenzahlung (Eingang) bzw. eigene Zahlung (Ausgang -> Kreditor)
@@ -75,6 +75,7 @@ class Beleg:
     zahlungsart: str
     kunden_debitor: str
     rechnung: str = ""   # bei Gutschriften: Ursprungsrechnung
+    zahlung_datum: date | None = None   # Tag der JTL-Zahlung (tZahlung.dDatum)
 
 
 def _dez(s: Any) -> Decimal:
@@ -109,15 +110,32 @@ def lese_belege(zeilen: Iterable[dict[str, str]]) -> list[Beleg]:
     return [Beleg(z["belegnr"].strip(), z["art"].strip().upper(), _dez(z["betrag"]),
                   z.get("transaktion_id", "").strip(), z.get("ext_auftrag", "").strip(),
                   _zeit(z.get("zeit_utc", "")), z.get("zahlungsart", "").strip(),
-                  _debitor(z.get("kunden_debitor", "")), z.get("rechnung", "").strip())
+                  _debitor(z.get("kunden_debitor", "")), z.get("rechnung", "").strip(),
+                  _tag(z.get("zahlung_datum", "")))
             for z in zeilen]
+
+
+def _tag(s: str) -> date | None:
+    s = (s or "").strip()[:10]
+    if not s:
+        return None
+    if "." in s:
+        d, m, j = s.split(".")
+        return date(int(j), int(m), int(d))
+    return date.fromisoformat(s)
+
+
+def belegnummer(s: str) -> str:
+    """PayPal-Kennung für Belegfeld 1: DATEV erlaubt keinen Unterstrich (JTL2Datev setzt '-')."""
+    return (s or "").strip().replace("_", "-")
 
 
 class Zuordner:
     """Findet zu einer PayPal-Transaktion den JTL-Beleg (Rechnung oder Gutschrift)."""
 
-    def __init__(self, belege: list[Beleg]):
+    def __init__(self, belege: list[Beleg], paypal_zahlungsarten: set[str] | None = None):
         self.belege = belege
+        self.paypal_zahlungsarten = paypal_zahlungsarten or set()
         self.nach_tx: dict[str, list[Beleg]] = defaultdict(list)
         self.nach_ext: dict[str, list[Beleg]] = defaultdict(list)
         for b in belege:
@@ -148,10 +166,8 @@ class Zuordner:
         if re is None:
             return None, None, weg
         gs = [g for g in self.gutschriften.get(re.belegnr, []) if g.belegnr not in self.vergeben]
-        if len(gs) > 1:
-            gs = [g for g in gs if abs(g.betrag) == abs(betrag)] or sorted(
-                gs, key=lambda g: abs((g.zeit_utc or zeit or datetime.min.replace(tzinfo=timezone.utc))
-                                      - (zeit or datetime.min.replace(tzinfo=timezone.utc))))
+        # Gutschrift nur bei gleichem Betrag (JTL2Datev), sonst bleibt die Rechnungsnummer
+        gs = [g for g in gs if abs(g.betrag) == abs(betrag)]
         if gs:
             self.vergeben.add(gs[0].belegnr)
             return gs[0], re, weg + "_gs"
@@ -180,6 +196,15 @@ class Zuordner:
                 return k[0][2], "betrag_zeit"
             if k:
                 return None, "mehrdeutig"
+            # zweite Stufe: gleicher Betrag, JTL-Zahlung ohne Transaktions-ID am selben Tag
+            tag = zeit.astimezone(BERLIN).date()
+            k = [b for b in self.belege
+                 if b.art == art and b.belegnr not in self.vergeben and not b.transaktion_id
+                 and b.zahlung_datum == tag and abs(b.betrag) == abs(betrag)
+                 and (not self.paypal_zahlungsarten or b.zahlungsart in self.paypal_zahlungsarten)]
+            if len({b.belegnr for b in k}) == 1:
+                self.vergeben.add(k[0].belegnr)
+                return k[0], "betrag_tag"
         return None, "keiner"
 
     def _nimm(self, kand: list[Beleg], betrag: Decimal) -> Beleg:
@@ -200,7 +225,7 @@ def baue_buchungen(
     """``konten``: Abschnitt ``paypal`` aus kontierung_jtl2datev.yaml."""
     geld = str(konten["geldkonto"])
     kont = {k: str(v) for k, v in konten.items()}
-    zuordner = Zuordner(belege)
+    zuordner = Zuordner(belege, {z for z, d in debitor_je_zahlungsart.items() if d == kont["debitor"]})
     buchungen: list[Buchung] = []
     befunde: list[Befund] = []
     statistik: dict[str, int] = defaultdict(int)
@@ -237,6 +262,7 @@ def baue_buchungen(
             befunde.append(Befund("warnung", f"{code} in {waehrung} nicht gebucht (wie JTL2Datev)", betrag))
             continue
         invoice_id = (ti.get("invoice_id") or "").strip()
+        kennung = belegnummer(invoice_id or ti.get("custom_field") or "")
         tx_ids = [x for x in (ti.get("transaction_id"), ti.get("paypal_reference_id")) if x]
         art = art_von(code)
         if art is None:
@@ -249,11 +275,11 @@ def baue_buchungen(
         if art == EINBEHALT:
             # Belegnummer der betroffenen Zahlung (wie JTL2Datev), sonst invoice_id
             re = zuordner.zahlung_zu_rechnung.get(ti.get("paypal_reference_id") or "")
-            buche(betrag, kont["einbehalt"], tag, re.belegnr if re else invoice_id, "PayPal Einbehalt")
+            buche(betrag, kont["einbehalt"], tag, re.belegnr if re else kennung, "PayPal Einbehalt")
             continue
         if art == UMRECHNUNG or (art == ZAHLUNG and betrag < 0):
-            buche(betrag, kont["kreditor"], tag, invoice_id, "PayPal Zahlung")
-            buche(gebuehr, kont["gebuehren"], tag, invoice_id, "PayPal Gebühr")
+            buche(betrag, kont["kreditor"], tag, kennung, "PayPal Zahlung")
+            buche(gebuehr, kont["gebuehren"], tag, kennung, "PayPal Gebühr")
             continue
 
         # Kundenzahlung (Eingang) oder Erstattung: JTL-Beleg suchen
@@ -268,7 +294,7 @@ def baue_buchungen(
         if b is None or re is None:
             if weg == "mehrdeutig":
                 befunde.append(Befund("warnung", f"{code}: mehrere JTL-Belege mit gleichem Betrag/Zeit", betrag))
-            debitor, nr = kont["debitor"], invoice_id
+            debitor, nr = kont["debitor"], kennung
         else:
             nr = b.belegnr
             debitor = re.kunden_debitor or debitor_je_zahlungsart.get(re.zahlungsart, "")

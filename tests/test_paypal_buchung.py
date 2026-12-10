@@ -96,3 +96,17 @@ def test_einbehalt_traegt_belegnummer_der_zahlung_und_naechste_zeit_gewinnt():
     assert ("2026-10-02", "20300", "S", "9.00", "RE/10") in z
     assert ("2026-10-02", "20300", "S", "9.00", "RE/11") in z
     assert ("2026-10-03", "1590", "H", "9.00", "RE/11") in z
+
+
+def test_betrag_und_zahlungstag_kennung_ohne_unterstrich_und_gs_nur_bei_gleichem_betrag():
+    b, _ = lauf([tx("T0006", "9.00", "2026-10-12T12:52:00+0000", tid="Q"),
+                 tx("T0006", "-5.00", "2026-10-12T13:00:00+0000", tid="Y", inv="A_1"),
+                 tx("T0006", "40.00", "2026-10-13T09:00:00+0000", tid="Z"),
+                 tx("T1107", "-1.00", "2026-10-14T09:00:00+0000", tid="R1", ref="Z")],
+                [beleg("RE/20", betrag="9.00", zeit="2026-10-09 08:00:00") | {"zahlung_datum": "2026-10-12"},
+                 beleg("RE/21", betrag="40.00", tid="Z"),
+                 beleg("GS/5", art="GS", betrag="39.00", rechnung="RE/21")])
+    z = zeilen(b)
+    assert ("2026-10-12", "20300", "S", "9.00", "RE/20") in z
+    assert ("2026-10-12", "99997", "H", "5.00", "A-1") in z
+    assert ("2026-10-14", "20300", "H", "1.00", "RE/21") in z
