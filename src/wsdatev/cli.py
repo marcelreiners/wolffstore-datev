@@ -28,7 +28,7 @@ def main(argv: list[str] | None = None) -> int:
     e.add_argument("--ziel", type=Path, default=None)
 
     a = sub.add_parser("abruf", help="Rohdaten eines Anbieters für einen Monat lokal abholen")
-    a.add_argument("anbieter", choices=["paypal", "amazon", "mollie", "kaufland", "shopify"])
+    a.add_argument("anbieter", choices=["paypal", "amazon", "mollie", "kaufland", "shopify", "ebay"])
     a.add_argument("--monat", required=True, help="JJJJ-MM")
     a.add_argument("--konto", default="1", help="Amazon: Kontokennung (1-4)")
     a.add_argument("--ziel", type=Path, default=Path("exports"))
@@ -102,6 +102,16 @@ def _abruf(args: argparse.Namespace) -> int:
         abl = Ablage(args.ziel, "paypal", "haupt", args.monat)
         n = paypal.abrufen(s, c.user, c.password, args.monat, abl)
         print(f"PayPal {args.monat}: {n} Transaktionen -> {abl.ordner}")
+        return 0
+    if args.anbieter == "ebay":
+        from wsdatev.abruf import ebay
+
+        app = get_credential("wsdatev-ebay-app")
+        name = "wsdatev-ebay" if args.konto in ("1", "haupt") else f"wsdatev-ebay-{args.konto}"
+        konto = get_credential(name)
+        abl = Ablage(args.ziel, "ebay", "haupt" if args.konto == "1" else f"konto{args.konto}", args.monat)
+        n = ebay.abrufen(s, app.user, app.password, konto.password, args.monat, abl)
+        print(f"eBay {args.monat}: {n} Transaktionen -> {abl.ordner}")
         return 0
     if args.anbieter == "shopify":
         from wsdatev.abruf import shopify

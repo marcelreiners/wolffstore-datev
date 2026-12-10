@@ -161,3 +161,26 @@ def test_shopify_link_header_und_zeitraum(tmp_path):
 
     abl = Ablage(tmp_path, "shopify", "haupt", "2026-10")
     assert shopify.abrufen(S(), "s.myshopify.com", "cid", "geheim", "2026-10", abl) == 2
+
+
+def test_ebay_token_paging_und_ohne_kaeufer(tmp_path):
+    from wsdatev.abruf import ebay
+
+    class S:
+        def post(self, url, **kw):
+            assert kw["data"]["grant_type"] == "refresh_token" and kw["auth"] == ("app", "cert")
+            return Antwort({"access_token": "t"})
+
+        def get(self, url, **kw):
+            assert kw["headers"]["Authorization"] == "Bearer t"
+            if url.endswith("/transaction"):
+                o = kw["params"]["offset"]
+                assert kw["params"]["filter"].startswith("transactionDate:[2026-09-30T00:00:00.000Z..")
+                daten = [{"transactionId": str(o), "buyer": {"username": "x"}}]
+                return Antwort({"transactions": daten, "total": 2})
+            return Antwort({"payouts": [{"payoutId": "p"}], "total": 1})
+
+    abl = Ablage(tmp_path, "ebay", "haupt", "2026-10")
+    assert ebay.abrufen(S(), "app", "cert", "refresh", "2026-10", abl) == 2
+    inhalt = (abl.ordner / "transaktionen.json").read_text(encoding="utf-8")
+    assert "buyer" not in inhalt and "refresh" not in (abl.ordner / "manifest.json").read_text(encoding="utf-8")
