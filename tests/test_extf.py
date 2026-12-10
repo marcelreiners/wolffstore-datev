@@ -64,3 +64,13 @@ def test_vorlage_jtl2datev(tmp_path):
     assert len(zeilen[2].split(";")) == 125
     _, spalten, daten = lese_buchungsstapel(f)
     assert daten[0]["KOST1 - Kostenstelle"] == "100"
+
+
+def test_quoting_wie_jtl2datev(tmp_path):
+    f = schreibe_buchungsstapel(tmp_path / "q.csv", KOPF, [_b("RE-1", "10")], spalten_vorlage=VORLAGE)
+    zeile = f.read_bytes().decode("cp1252").split("\r\n")[2].split(";")
+    assert zeile[0] == "10,00"          # Umsatz ohne Quotes
+    assert zeile[1] == '"S"'            # Text mit Quotes
+    assert zeile[6] == "10000"          # Konto ohne Quotes
+    assert zeile[8] == '""'             # leerer BU-Schlüssel mit Quotes
+    assert zeile[10] == '"RE-1"'

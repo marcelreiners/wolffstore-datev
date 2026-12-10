@@ -23,6 +23,28 @@ from pathlib import Path
 ENCODING = "cp1252"  # DATEV erwartet ANSI (Windows-1252)
 SEP = ";"
 
+# Zahlfelder stehen ohne Anführungszeichen, alle übrigen (Text) Felder in Anführungszeichen,
+# auch wenn sie leer sind. So schreibt es JTL2Datev (geprüft an der VK-Datei 11/2026).
+ZAHL_SPALTEN = {
+    "Umsatz (ohne Soll/Haben-Kz)", "Kurs", "Basis-Umsatz", "Konto", "Gegenkonto (ohne BU-Schlüssel)",
+    "Belegdatum", "Skonto", "Postensperre", "Diverse Adressnummer", "Geschäftspartnerbank",
+    "Sachverhalt", "Zinssperre", "Kost-Menge", "EU-Steuersatz (Bestimmung)", "Sachverhalt L+L",
+    "Funktionsergänzung L+L", "BU 49 Hauptfunktionstyp", "BU 49 Hauptfunktionsnummer",
+    "BU 49 Funktionsergänzung", "Stück", "Gewicht", "Zahlweise", "Veranlagungsjahr",
+    "Zugeordnete Fälligkeit", "Skontotyp", "Buchungstyp", "Ust-Schlüssel (Anzahlungen)",
+    "Sachverhalt L+L (Anzahlungen)", "EU-Steuersatz (Anzahlungen)", "Erlöskonto (Anzahlungen)",
+    "KOST-Datum", "Skontosperre", "Beteiligtennummer", "Postensperre bis", "Kennzeichen SoBil-Buchung",
+    "Festschreibung", "Leistungsdatum", "Datum Zuord.Steuerperiode", "Fälligkeit",
+    "Generalumkehr (GU)", "Steuersatz", "BVV-Postion", "EU-Steuersatz (Ursprung)",
+}
+
+
+def _feld(spalte: str, wert: str) -> str:
+    if spalte in ZAHL_SPALTEN:
+        return wert
+    return '"' + wert.replace('"', '""') + '"'
+
+
 # Basisspalten am Anfang jedes Buchungsstapels (Reihenfolge laut DATEV-Format).
 BASIS_SPALTEN = [
     "Umsatz (ohne Soll/Haben-Kz)",
@@ -141,11 +163,10 @@ def schreibe_buchungsstapel(
     buf = io.StringIO()
     buf.write(kopf.zeile(erstellt or datetime.now()) + "\r\n")
     buf.write(SEP.join(spalten) + (SEP if abschluss else "") + "\r\n")
-    # TODO(Phase 1): Quoting der Datenzeilen an eine pseudonymisierte JTL2Datev-Zeile angleichen.
-    w = csv.writer(buf, delimiter=SEP, quoting=csv.QUOTE_MINIMAL, lineterminator="\r\n")
     for b in buchungen:
         row = b.as_row()
-        w.writerow([row.get(s, "") for s in spalten] + ([""] if abschluss else []))
+        felder = [_feld(sp, row.get(sp, "")) for sp in spalten]
+        buf.write(SEP.join(felder) + (SEP if abschluss else "") + "\r\n")
 
     ziel.parent.mkdir(parents=True, exist_ok=True)
     ziel.write_bytes(buf.getvalue().encode(ENCODING, errors="replace"))
