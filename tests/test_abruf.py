@@ -74,3 +74,34 @@ def test_amazon_settlement_gzip(tmp_path):
     assert (abl.ordner / "settlement_R1.tsv").read_bytes() == tsv
     liste = [c for c in s.aufrufe if "/reports/2021-06-30/reports" in c[1]][0]
     assert liste[2]["params"]["reportTypes"] == amazon.BERICHT
+
+
+def test_mollie_blaettert_bis_vor_den_zeitraum(tmp_path):
+    from wsdatev.abruf import mollie
+
+    seiten = {
+        None: {"_embedded": {"balance_transactions": [
+            {"id": "a", "createdAt": "2026-12-01T10:00:00+00:00"},
+            {"id": "b", "createdAt": "2026-11-15T10:00:00+00:00"}]},
+            "_links": {"next": {"href": "https://api.mollie.com/v2/balances/primary/transactions?from=c"}}},
+        "from=c": {"_embedded": {"balance_transactions": [
+            {"id": "c", "createdAt": "2026-11-01T00:30:00+00:00"},
+            {"id": "d", "createdAt": "2026-10-20T10:00:00+00:00"}]},
+            "_links": {"next": {"href": "https://api.mollie.com/v2/x?from=e"}}},
+    }
+
+    def tx(kw):
+        assert kw["headers"]["Authorization"] == "Bearer live_x"
+        return Antwort(seiten[None])
+
+    class S:
+        aufrufe = 0
+
+        def get(self, url, **kw):
+            S.aufrufe += 1
+            assert kw["headers"]["Authorization"] == "Bearer live_x"
+            return Antwort(seiten["from=c"] if "from=c" in url else seiten[None])
+
+    abl = Ablage(tmp_path, "mollie", "haupt", "2026-11")
+    assert mollie.abrufen(S(), "live_x", "2026-11", abl) == 3   # a (Nachlauf 1 Tag), b, c
+    assert S.aufrufe == 2
