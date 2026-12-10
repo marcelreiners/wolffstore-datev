@@ -136,3 +136,23 @@ def test_kaufland_signatur_testvektor_form_und_ablauf(tmp_path):
     n = kaufland.abrufen(S(), "ck", "geheim", "2026-10", abl, storefronts=("de",), warten=lambda s: None)
     assert n == 1 and (abl.ordner / "buchungen_de.csv").read_bytes() == b"kopf\nzeile\n"
     assert "geheim" not in (abl.ordner / "manifest.json").read_text(encoding="utf-8")
+
+
+def test_shopify_link_header_und_zeitraum(tmp_path):
+    from wsdatev.abruf import shopify
+
+    class S:
+        def get(self, url, **kw):
+            assert kw["headers"]["X-Shopify-Access-Token"] == "tok"
+            if "page_info=2" in url:
+                a = Antwort({"transactions": [{"id": 3, "processed_at": "2026-10-01T05:00:00Z"},
+                                              {"id": 4, "processed_at": "2026-09-01T05:00:00Z"}]})
+                a.headers = {}
+                return a
+            a = Antwort({"transactions": [{"id": 1, "processed_at": "2026-11-20T05:00:00Z"},
+                                          {"id": 2, "processed_at": "2026-10-20T05:00:00Z"}]})
+            a.headers = {"Link": '<https://s.myshopify.com/x?page_info=2>; rel="next"'}
+            return a
+
+    abl = Ablage(tmp_path, "shopify", "haupt", "2026-10")
+    assert shopify.abrufen(S(), "s.myshopify.com", "tok", "2026-10", abl) == 2
