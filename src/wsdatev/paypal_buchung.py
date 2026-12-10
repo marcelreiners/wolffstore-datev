@@ -166,11 +166,15 @@ class Zuordner:
         if re is None:
             return None, None, weg
         gs = [g for g in self.gutschriften.get(re.belegnr, []) if g.belegnr not in self.vergeben]
-        # Gutschrift nur bei gleichem Betrag (JTL2Datev), sonst bleibt die Rechnungsnummer
-        gs = [g for g in gs if abs(g.betrag) == abs(betrag)]
-        if gs:
-            self.vergeben.add(gs[0].belegnr)
-            return gs[0], re, weg + "_gs"
+        # Gutschrift mit gleichem Betrag; sonst eine Gutschrift, die die Teilerstattung abdeckt
+        # (Erstattung in Teilen, z. B. 38,99 + 1,00 zu einer Gutschrift über 39,99)
+        gleich = [g for g in gs if abs(g.betrag) == abs(betrag)]
+        if gleich:
+            self.vergeben.add(gleich[0].belegnr)
+            return gleich[0], re, weg + "_gs"
+        teil = [g for g in self.gutschriften.get(re.belegnr, []) if abs(g.betrag) > abs(betrag)]
+        if len(teil) == 1:
+            return teil[0], re, weg + "_gs_teil"
         return re, re, weg + "_re"
 
     def finde(self, art: str, tx_ids: list[str], invoice_id: str, betrag: Decimal,
