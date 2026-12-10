@@ -26,7 +26,16 @@ def main(argv: list[str] | None = None) -> int:
     a.add_argument("--konto", default="1", help="Amazon: Kontokennung (1-4)")
     a.add_argument("--ziel", type=Path, default=Path("exports"))
 
+    am = sub.add_parser("export-amazon", help="Amazon-Abrechnungen (CSV aus JTL) als EXTF-Stapel")
+    am.add_argument("--monat", required=True, help="JJJJ-MM")
+    am.add_argument("--positionen", type=Path, required=True, help="CSV der Settlement-Positionen")
+    am.add_argument("--koepfe", type=Path, required=True, help="CSV der Settlement-Köpfe")
+    am.add_argument("--kontierung", type=Path, default=Path("config/kontierung_jtl2datev.yaml"))
+    am.add_argument("--ziel", type=Path, default=None)
+
     args = p.parse_args(argv)
+    if args.befehl == "export-amazon":
+        return _export_amazon(args)
     if args.befehl == "abruf":
         return _abruf(args)
     if args.befehl == "compare":
@@ -63,3 +72,32 @@ def _abruf(args: argparse.Namespace) -> int:
     n = amazon.abrufen(s, app.user, app.password, konto.password, args.monat, abl)
     print(f"Amazon Konto {args.konto} {args.monat}: {n} Abrechnungsberichte -> {abl.ordner}")
     return 0
+
+
+def _export_amazon(args: argparse.Namespace) -> int:
+    from datetime import date, datetime, timedelta
+
+    import yaml
+
+    from wsdatev import amazon_buchung as ab
+    from wsdatev.extf import Kopf, schreibe_buchungsstapel
+
+    j, m = (int(x) for x in args.monat.split("-"))
+    von = date(j, m, 1)
+    bis = date(j + (m == 12), m % 12 + 1, 1) - timedelta(days=1)
+    kont = yaml.safe_load(args.kontierung.read_text(encoding="utf-8"))
+    pos = ab.lese_csv(args.positionen, ab.POS_SPALTEN)
+    koepfe = ab.lese_csv(args.koepfe, ab.KOPF_SPALTEN)
+    buchungen, befunde = ab.baue_buchungen(pos, koepfe, kont["amazon_marktplaetze"], von, bis)
+    d = kont.get("datev", {})
+    kopf = Kopf(berater_nr=int(d.get("berater_nr", 0)), mandant_nr=int(d.get("mandant_nr", 0)),
+                wj_beginn=date(j, 1, 1), sachkontenlaenge=int(d.get("sachkontenlaenge", 4)),
+                datum_von=von, datum_bis=bis, bezeichnung=f"Amazon {j}/{m:02d}")
+    ziel = args.ziel or Path("exports") / f"EXTF_Amazon_{args.monat}.csv"
+    schreibe_buchungsstapel(ziel, kopf, buchungen, Path("config/extf_buchungsstapel_kopf.csv"),
+                            erstellt=datetime.now())
+    fehler = [b for b in befunde if b.art == "fehler"]
+    print(f"{len(buchungen)} Buchungen -> {ziel}; {len(fehler)} Fehler, {len(befunde) - len(fehler)} Warnungen")
+    for b in befunde[:50]:
+        print(f"  {b.art}: {b.text} ({b.betrag})")
+    return 1 if fehler else 0

@@ -1,0 +1,186 @@
+"""Amazon-Abrechnungen (Settlements) aus JTL in DATEV-Buchungen umsetzen.
+
+Quelle: ``dbo.pf_amazon_settlement`` (Kopf) und ``dbo.pf_amazon_settlementpos`` (Positionen)
+der WS-Datenbank, für die an JTL angebundenen Amazon-Konten. Eingelesen wird eine CSV
+mit den Positionen (siehe ``POS_SPALTEN``) und eine mit den Köpfen (``KOPF_SPALTEN``);
+so läuft die Umsetzung auch ohne Datenbankverbindung und ist testbar.
+
+Buchungsschema wie bisher JTL2Datev (geprüft am Amazon-Stapel 10/2026):
+- Geldkonto je Marktplatz (Amazon.de 1871 …) ist immer ``Konto``.
+- Umsatz einer Bestellung (ItemPrice, Promotion) -> Gegenkonto Debitor 20001,
+  Belegfeld 1 = Amazon-Bestellnummer, je Bestellung und Tag zusammengefasst.
+- Gebühren -> Gebührenkonto laut Kontierung, mit BU-Schlüssel für § 13b (401).
+- Auszahlung einer Abrechnung -> Geldtransit (1463) am Einzahlungsdatum.
+- Unbekannte Positionsarten werden nicht geraten, sondern als Fehler gemeldet.
+"""
+
+from __future__ import annotations
+
+import csv
+from collections import defaultdict
+from dataclasses import dataclass
+from datetime import date, datetime
+from decimal import Decimal
+from pathlib import Path
+from typing import Any, Iterable
+
+from wsdatev.extf import Buchung
+
+POS_SPALTEN = ["settlement_id", "kuser", "transaction_type", "order_id", "marketplace",
+               "amount_type", "amount_description", "amount", "posted_date"]
+KOPF_SPALTEN = ["settlement_id", "kuser", "deposit_date", "total_amount", "currency"]
+
+DEBITOR = "debitor"
+
+# (amount_type, amount_description) -> Schlüssel der Kontierung oder DEBITOR.
+# "*" passt auf jede Beschreibung. Reihenfolge: genaue Treffer vor "*".
+REGELN: dict[tuple[str, str], str] = {
+    ("ItemPrice", "*"): DEBITOR,
+    ("Promotion", "*"): DEBITOR,
+    ("ItemWithheldTax", "*"): "TAX_MARKETPLACEFACILITATOR",
+    ("ItemFees", "Commission"): "FEE_ORDER_COMMISSION",
+    ("ItemFees", "RefundCommission"): "FEE_REFUND_COMMISSION",
+    ("ItemFees", "VariableClosingFee"): "FEE_ORDER_COMMISSION",
+    ("ItemFees", "FixedClosingFee"): "FEE_ORDER_COMMISSION",
+    ("ItemFees", "ShippingChargeback"): "FEE_ORDER_SHIPPING",
+    ("ItemFees", "ShippingHB"): "FEE_ORDER_SHIPPING",
+    ("ItemFees", "GiftwrapChargeback"): "FEE_ORDER_GIFTWRAPCHARGEBACK",
+    ("ItemFees", "FBAPerUnitFulfillmentFee"): "FEE_FBA_PERUNIT",
+    ("ItemFees", "FBAPerOrderFulfillmentFee"): "FEE_FBA_PERORDER",
+    ("ItemFees", "FBAWeightBasedFee"): "FEE_FBA_WEIGHTBASED",
+    ("ItemFees", "DigitalServicesFee"): "FEE_DIGITAL_SERVICE",
+    ("ItemFees", "DigitalServicesFeeFBA"): "FEE_DIGITAL_SERVICE",
+    ("ItemFees", "SalesTaxCollectionFee"): "FEE_ORDER_SALESTAXSERVICE",
+    ("ItemFees", "*"): "FEE_OTHER_VARIOUS",
+    ("other-transaction", "Storage Fee"): "FEE_FBA_OTHERS_STORAGE",
+    ("other-transaction", "StorageRenewalBilling"): "FEE_FBA_OTHERS_STORAGE",
+    ("other-transaction", "FBA Long-Term Storage Fee"): "FEE_FBA_OTHERS_STORAGE",
+    ("other-transaction", "Subscription Fee"): "FEE_OTHER_ABO",
+    ("other-transaction", "FBAInboundTransportationFee"): "FEE_FBA_OTHERS_TRANSPORT",
+    ("other-transaction", "InboundTransportationFee"): "FEE_FBA_OTHERS_TRANSPORT",
+    ("other-transaction", "Previous Reserve Amount Balance"): "RESERVEAMOUNTBALANCE",
+    ("other-transaction", "Current Reserve Amount"): "RESERVEAMOUNTBALANCE",
+    ("other-transaction", "RemovalComplete"): "FEE_FBA_RETURN_REMOVALCOMPLETE",
+    ("other-transaction", "DisposalComplete"): "FEE_FBA_RETURN_REMOVALCOMPLETE",
+    ("other-transaction", "Vine Enrollment Fee"): "FEE_VINE",
+    ("FBA Inventory Reimbursement", "*"): "FEE_REIMBURSAL_LOSTS",
+}
+
+# Gebührenkonten bekommen bei aktivem § 13b den BU-Schlüssel; Erstattungen und
+# Verrechnungskonten nicht.
+OHNE_BU = {"FEE_REIMBURSAL_LOSTS", "FEE_REIMBURSAL_INSURANCEBENEFIT", "RESERVEAMOUNTBALANCE",
+           "TAX_MARKETPLACEFACILITATOR", "CORRECTION", "CORRECTION_VAT", "TAX_ARTICLE"}
+
+
+@dataclass
+class Befund:
+    art: str            # "fehler" | "warnung"
+    text: str
+    betrag: Decimal = Decimal(0)
+
+
+def _datum(s: str) -> date:
+    s = s.strip()
+    for fmt in ("%Y-%m-%d %H:%M:%S", "%Y-%m-%dT%H:%M:%S", "%Y-%m-%d", "%d.%m.%Y %H:%M:%S", "%d.%m.%Y"):
+        try:
+            return datetime.strptime(s[:19], fmt).date()
+        except ValueError:
+            pass
+    raise ValueError(f"Datum nicht lesbar: {s!r}")
+
+
+def _betrag(s: str) -> Decimal:
+    s = s.strip()
+    if "," in s and "." in s:
+        s = s.replace(".", "").replace(",", ".")
+    elif "," in s:
+        s = s.replace(",", ".")
+    return Decimal(s)
+
+
+def regel(amount_type: str, beschreibung: str) -> str | None:
+    return REGELN.get((amount_type, beschreibung)) or REGELN.get((amount_type, "*"))
+
+
+def marktplatz_eintrag(kontierung: list[dict[str, Any]], marktplatz: str) -> dict[str, Any] | None:
+    m = (marktplatz or "").strip().lower()
+    for e in kontierung:
+        if str(e.get("TYP", "")).lower() == m:
+            return e
+    return None
+
+
+def lese_csv(pfad: Path, spalten: list[str]) -> list[dict[str, str]]:
+    with pfad.open(encoding="utf-8-sig", newline="") as fh:
+        probe = fh.read(2048)
+        fh.seek(0)
+        trenner = ";" if probe.count(";") >= probe.count(",") else ","
+        zeilen = list(csv.DictReader(fh, delimiter=trenner))
+    fehlt = [s for s in spalten if zeilen and s not in zeilen[0]]
+    if fehlt:
+        raise KeyError(f"{pfad.name}: Spalten fehlen {fehlt}")
+    return zeilen
+
+
+def baue_buchungen(
+    positionen: Iterable[dict[str, str]],
+    koepfe: Iterable[dict[str, str]],
+    kontierung: list[dict[str, Any]],
+    von: date,
+    bis: date,
+    debitor: str = "20001",
+) -> tuple[list[Buchung], list[Befund]]:
+    """Positionen mit Buchungsdatum in [von, bis] und Auszahlungen in [von, bis] buchen."""
+    befunde: list[Befund] = []
+    summen: dict[tuple, Decimal] = defaultdict(Decimal)
+    marktplatz_je_settlement: dict[str, str] = {}
+
+    for p in positionen:
+        tag = _datum(p["posted_date"])
+        mp = p.get("marketplace", "")
+        if mp:
+            marktplatz_je_settlement.setdefault(p["settlement_id"], mp)
+        if not (von <= tag <= bis):
+            continue
+        betrag = _betrag(p["amount"])
+        if betrag == 0:
+            continue
+        eintrag = marktplatz_eintrag(kontierung, mp or marktplatz_je_settlement.get(p["settlement_id"], ""))
+        if eintrag is None:
+            befunde.append(Befund("fehler", f"Kein Geldkonto für Marktplatz {mp!r}", betrag))
+            continue
+        schluessel = regel(p["amount_type"], p["amount_description"])
+        if schluessel is None:
+            befunde.append(Befund("fehler", f"Unbekannte Position {p['transaction_type']}/"
+                                  f"{p['amount_type']}/{p['amount_description']}", betrag))
+            continue
+        if schluessel == DEBITOR:
+            gegen, bu, beleg = debitor, "", p.get("order_id", "")
+        else:
+            gegen = str(eintrag.get(schluessel) or "")
+            if not gegen or gegen == "0":
+                befunde.append(Befund("fehler", f"Kein Konto für {schluessel} ({mp})", betrag))
+                continue
+            bu = str(eintrag.get("TAXSTKEY_AEU") or "") if eintrag.get("TAX13B") and schluessel not in OHNE_BU else ""
+            beleg = p.get("order_id", "") or p["settlement_id"]
+        summen[(tag, str(eintrag["LEDGER"]), gegen, bu, beleg)] += betrag
+
+    for k in koepfe:
+        tag = _datum(k["deposit_date"])
+        if not (von <= tag <= bis):
+            continue
+        mp = marktplatz_je_settlement.get(k["settlement_id"], "Amazon.de")
+        eintrag = marktplatz_eintrag(kontierung, mp)
+        if eintrag is None or not eintrag.get("DOCASHTRANSIT"):
+            befunde.append(Befund("warnung", f"Auszahlung {k['settlement_id']} ohne Geldtransitkonto"))
+            continue
+        summen[(tag, str(eintrag["LEDGER"]), str(eintrag["CASHTRANSITLEDGER"]), "", k["settlement_id"])] -= \
+            _betrag(k["total_amount"])
+
+    buchungen = [
+        Buchung(umsatz=abs(v), soll_haben="S" if v > 0 else "H", konto=konto, gegenkonto=gegen,
+                belegdatum=tag, belegfeld1=beleg[:36], bu_schluessel=bu, buchungstext="Amazon")
+        for (tag, konto, gegen, bu, beleg), v in sorted(summen.items(), key=lambda kv: kv[0])
+        if v != 0
+    ]
+    return buchungen, befunde

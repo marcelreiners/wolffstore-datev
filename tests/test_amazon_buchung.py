@@ -1,0 +1,43 @@
+from datetime import date
+from decimal import Decimal
+
+from wsdatev.amazon_buchung import baue_buchungen
+
+KONT = [{"TYP": "Amazon.de", "LEDGER": "1871", "DOCASHTRANSIT": 1, "CASHTRANSITLEDGER": "1463",
+         "TAX13B": 1, "TAXSTKEY_AEU": "401", "FEE_ORDER_COMMISSION": "5904",
+         "FEE_FBA_PERUNIT": "5904", "FEE_REIMBURSAL_LOSTS": "4971"}]
+
+
+def pos(typ, at, ad, betrag, tag="2026-10-05 10:00:00", order="302-1-1", mp="Amazon.de"):
+    return {"settlement_id": "S1", "kuser": "3", "transaction_type": typ, "order_id": order,
+            "marketplace": mp, "amount_type": at, "amount_description": ad, "amount": betrag,
+            "posted_date": tag}
+
+
+def test_bestellung_gebuehr_auszahlung():
+    p = [pos("Order", "ItemPrice", "Principal", "20.00"), pos("Order", "ItemPrice", "Tax", "3.80"),
+         pos("Order", "ItemFees", "Commission", "-3.57"),
+         pos("Order", "ItemFees", "FBAPerUnitFulfillmentFee", "-2.70"),
+         pos("Order", "ItemPrice", "Principal", "9.99", tag="2026-11-02 08:00:00")]
+    k = [{"settlement_id": "S1", "kuser": "3", "deposit_date": "2026-10-20", "total_amount": "17.53",
+          "currency": "EUR"}]
+    b, f = baue_buchungen(p, k, KONT, date(2026, 10, 1), date(2026, 10, 31))
+    assert not f
+    z = {(x.gegenkonto, x.soll_haben, x.bu_schluessel): x.umsatz for x in b}
+    assert z[("20001", "S", "")] == Decimal("23.80")
+    assert z[("5904", "H", "401")] == Decimal("6.27")
+    assert z[("1463", "H", "")] == Decimal("17.53")
+    assert all(x.konto == "1871" for x in b)
+
+
+def test_unbekannte_position_ist_fehler():
+    b, f = baue_buchungen([pos("other-transaction", "Neu", "Irgendwas", "-1,00")], [], KONT,
+                          date(2026, 10, 1), date(2026, 10, 31))
+    assert not b and f[0].art == "fehler" and "Unbekannte Position" in f[0].text
+
+
+def test_erstattung_ohne_bu():
+    b, _ = baue_buchungen([pos("FBA Inventory Reimbursement", "FBA Inventory Reimbursement",
+                               "WAREHOUSE_DAMAGE", "12.00", order="")], [], KONT,
+                          date(2026, 10, 1), date(2026, 10, 31))
+    assert b[0].gegenkonto == "4971" and b[0].bu_schluessel == "" and b[0].belegfeld1 == "S1"
