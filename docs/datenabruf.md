@@ -21,12 +21,15 @@ JTL legt einen Teil der Abrechnungen schon selbst ab (nur lesend geprüft):
   Zahlungsabgleich (vermutlich falsche Zahlungsart). Sicherungstabellen `zz_bak_20261202b_*`,
   `zz_bak_20261204_amazon_extern`.
 
+Amazon-Konten laut Marcel (10.12.): MoreWolff (Account Jägermeister-Deutschland), smartwash, wolffstore_gmbh.
+CRAZE Toys hängt am wolffstore_gmbh-Account, wird nur für einen Kunden betreut und NICHT exportiert.
+
 ## Weg je Anbieter
 
 | Anbieter | Weg | Stand | Risiko / offen |
 | --- | --- | --- | --- |
 | PayPal | REST Transaction Search (`/v1/reporting/transactions`, max. 31 Tage je Abfrage, nur `transaction_info`) | Code + Tests, ungetestet gegen echte API | REST-App mit Berechtigung „Transaction Search“ nötig; JTL2Datev nutzt bisher eigenen API-Zugang |
-| Amazon (4 Konten) | 2 Konten aus JTL-DB (pf_amazon_settlement), 2 Konten über SP-API Reports, Typ `GET_V2_SETTLEMENT_REPORT_DATA_FLAT_FILE`, private App mit Selbstautorisierung | Code + Tests, ungetestet | Developer-Registrierung; Berichte nur 90 Tage abrufbar; Freigabe je Konto |
+| Amazon (3 Konten) | MoreWolff (kUser 3) und smartwash (kUser 14) aus JTL-DB (pf_amazon_settlement); wolffstore_gmbh läuft über Billbee (zurückgestellt), später ggf. SP-API Reports, Typ `GET_V2_SETTLEMENT_REPORT_DATA_FLAT_FILE`, private App mit Selbstautorisierung | Code + Tests, ungetestet | Developer-Registrierung; Berichte nur 90 Tage abrufbar; Freigabe je Konto |
 | eBay (2 Konten) | Sell Finances API (`getTransactions`, `getPayouts`) | offen | für EU-Verkäufer laut Drittquelle digitale Signatur nötig, prüfen |
 | Mollie | Settlements/Balances API | offen | API-Key liegt in alter Konfiguration |
 | Stripe | Balance Transactions / Payouts | offen | sporadisch genutzt |

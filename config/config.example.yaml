@@ -53,10 +53,9 @@ module:
     konten:
       # Je Amazon-Konto ein Eintrag. Zugangsdaten je Konto in der
       # Anmeldeinformationsverwaltung unter "wsdatev-amazon-<id>".
-      - { id: "konto1", name: "Amazon Konto 1", seller_id: "", marktplaetze: [DE], geldtransit: 1360, gebuehren: 4760 }
-      - { id: "konto2", name: "Amazon Konto 2", seller_id: "", marktplaetze: [DE], geldtransit: 1360, gebuehren: 4760 }
-      - { id: "konto3", name: "Amazon Konto 3", seller_id: "", marktplaetze: [DE], geldtransit: 1360, gebuehren: 4760 }
-      - { id: "konto4", name: "Amazon Konto 4", seller_id: "", marktplaetze: [DE], geldtransit: 1360, gebuehren: 4760 }
+      - { id: "morewolff", name: "MoreWolff (Jägermeister-Deutschland)", quelle: "jtl", jtl_kuser: 3, marktplaetze: [DE] }
+      - { id: "smartwash", name: "smartwash", quelle: "jtl", jtl_kuser: 14, marktplaetze: [DE] }
+      - { id: "wolffstore_gmbh", name: "wolffstore_gmbh", quelle: "billbee", marktplaetze: [DE] }  # CRAZE Toys am selben Account: nicht exportieren
   ebay:      { aktiv: true }
   otto:      { aktiv: true, quelle: "kontoauszug" }
   kaufland:  { aktiv: true }

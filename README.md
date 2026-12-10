@@ -11,7 +11,7 @@ Plan und Hintergrund: Claude Doc „JTL2Datev ersetzen: Analyse und Vorschlag Ei
 | Modul | Quelle | Status |
 | --- | --- | --- |
 | Verkaufsbelege (VK) | JTL-Datenbank | Grundgerüst |
-| Amazon (4 Konten) | SP-API Settlement Reports | geplant |
+| Amazon (3 Konten) | Settlements aus JTL (MoreWolff, smartwash); wolffstore_gmbh über Billbee/SP-API | in Arbeit |
 | eBay | eBay Finances API | geplant |
 | OTTO | Kontoauszug (manuell) / API prüfen | geplant |
 | Kaufland | Kaufland Seller API | geplant |
