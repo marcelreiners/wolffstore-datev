@@ -105,3 +105,34 @@ def test_mollie_blaettert_bis_vor_den_zeitraum(tmp_path):
     abl = Ablage(tmp_path, "mollie", "haupt", "2026-11")
     assert mollie.abrufen(S(), "live_x", "2026-11", abl) == 3   # a (Nachlauf 1 Tag), b, c
     assert S.aufrufe == 2
+
+
+def test_kaufland_signatur_testvektor_form_und_ablauf(tmp_path):
+    from wsdatev.abruf import kaufland
+
+    # Aufbau: METHOD\nURI\nBODY\nTIMESTAMP, HMAC-SHA256 hex
+    import hashlib, hmac
+    erwartet = hmac.new(b"s", b"GET\nhttps://x/v2/a?b=1\n\n5", hashlib.sha256).hexdigest()
+    assert kaufland.signatur("s", "GET", "https://x/v2/a?b=1", "", 5) == erwartet
+
+    class S:
+        def __init__(self):
+            self.status = iter(["pending", "done"])
+
+        def post(self, url, **kw):
+            assert "storefront=" in url and kw["headers"]["Shop-Client-Key"] == "ck"
+            assert kw["headers"]["Shop-Signature"] == kaufland.signatur(
+                "geheim", "POST", url, kw["data"], int(kw["headers"]["Shop-Timestamp"]))
+            return Antwort({"data": {"id_report": 7}})
+
+        def get(self, url, **kw):
+            if url.endswith("/reports/7"):
+                return Antwort({"data": {"status": next(self.status), "url": "https://dl/x.csv"}})
+            a = Antwort({})
+            a.content = b"kopf\nzeile\n"
+            return a
+
+    abl = Ablage(tmp_path, "kaufland", "haupt", "2026-10")
+    n = kaufland.abrufen(S(), "ck", "geheim", "2026-10", abl, storefronts=("de",), warten=lambda s: None)
+    assert n == 1 and (abl.ordner / "buchungen_de.csv").read_bytes() == b"kopf\nzeile\n"
+    assert "geheim" not in (abl.ordner / "manifest.json").read_text(encoding="utf-8")

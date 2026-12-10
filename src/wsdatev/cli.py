@@ -27,7 +27,7 @@ def main(argv: list[str] | None = None) -> int:
     e.add_argument("--ziel", type=Path, default=None)
 
     a = sub.add_parser("abruf", help="Rohdaten eines Anbieters für einen Monat lokal abholen")
-    a.add_argument("anbieter", choices=["paypal", "amazon", "mollie"])
+    a.add_argument("anbieter", choices=["paypal", "amazon", "mollie", "kaufland"])
     a.add_argument("--monat", required=True, help="JJJJ-MM")
     a.add_argument("--konto", default="1", help="Amazon: Kontokennung (1-4)")
     a.add_argument("--ziel", type=Path, default=Path("exports"))
@@ -88,6 +88,14 @@ def _abruf(args: argparse.Namespace) -> int:
         abl = Ablage(args.ziel, "paypal", "haupt", args.monat)
         n = paypal.abrufen(s, c.user, c.password, args.monat, abl)
         print(f"PayPal {args.monat}: {n} Transaktionen -> {abl.ordner}")
+        return 0
+    if args.anbieter == "kaufland":
+        from wsdatev.abruf import kaufland
+
+        c = get_credential("wsdatev-kaufland")
+        abl = Ablage(args.ziel, "kaufland", "haupt", args.monat)
+        n = kaufland.abrufen(s, c.user, c.password, args.monat, abl)
+        print(f"Kaufland {args.monat}: {n} Buchungsreports -> {abl.ordner}")
         return 0
     if args.anbieter == "mollie":
         from wsdatev.abruf import mollie
