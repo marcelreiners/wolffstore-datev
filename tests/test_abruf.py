@@ -142,6 +142,11 @@ def test_shopify_link_header_und_zeitraum(tmp_path):
     from wsdatev.abruf import shopify
 
     class S:
+        def post(self, url, **kw):
+            assert url == "https://s.myshopify.com/admin/oauth/access_token"
+            assert kw["data"]["grant_type"] == "client_credentials"
+            return Antwort({"access_token": "tok"})
+
         def get(self, url, **kw):
             assert kw["headers"]["X-Shopify-Access-Token"] == "tok"
             if "page_info=2" in url:
@@ -155,4 +160,4 @@ def test_shopify_link_header_und_zeitraum(tmp_path):
             return a
 
     abl = Ablage(tmp_path, "shopify", "haupt", "2026-10")
-    assert shopify.abrufen(S(), "s.myshopify.com", "tok", "2026-10", abl) == 2
+    assert shopify.abrufen(S(), "s.myshopify.com", "cid", "geheim", "2026-10", abl) == 2

@@ -1,8 +1,10 @@
 """Shopify Payments: Saldo-Transaktionen (Zahlung, Gebühr, Erstattung, Auszahlung).
 
-Zugang: Windows-Anmeldeinformationsverwaltung, Dienst ``wsdatev-shopify``
-(Benutzer = Shop-Adresse xxx.myshopify.com, Passwort = Admin-API-Token einer eigenen App mit
-Leserecht „Shopify Payments Payouts“).
+Zugang: eigene App im Shopify Dev Dashboard (seit 01.01.2026 der Weg für eigene Shops), Scope
+``read_shopify_payments_payouts``, im Shop installiert. Windows-Anmeldeinformationsverwaltung,
+Dienst ``wsdatev-shopify``: Benutzer = Client-ID, Passwort = Client-Secret. Die Shop-Adresse
+(xxx.myshopify.com) kommt über ``--shop``. Das Zugriffstoken holen wir bei jedem Lauf per
+Client-Credentials-Grant (gilt 24 h) und speichern es nicht.
 
 REST: GET /admin/api/{version}/shopify_payments/balance/transactions.json, neueste zuerst,
 Blättern über den Link-Header (page_info). Felder: type, amount, fee, net, currency,
@@ -48,7 +50,15 @@ def transaktionen(session: HttpSession, shop: str, token: str, start: datetime, 
     return alle
 
 
-def abrufen(session: HttpSession, shop: str, token: str, monat: str, ablage: Ablage) -> int:
+def zugriffstoken(session: HttpSession, shop: str, client_id: str, secret: str) -> str:
+    r = pruefe(session.post(f"https://{shop}/admin/oauth/access_token",
+                            data={"grant_type": "client_credentials", "client_id": client_id,
+                                  "client_secret": secret}, timeout=60), "Shopify-Token")
+    return r.json()["access_token"]
+
+
+def abrufen(session: HttpSession, shop: str, client_id: str, secret: str, monat: str, ablage: Ablage) -> int:
+    token = zugriffstoken(session, shop, client_id, secret)
     start, ende = monat_grenzen(monat)
     start, ende = start - timedelta(days=1), ende + timedelta(days=1)
     daten = transaktionen(session, shop, token, start, ende)

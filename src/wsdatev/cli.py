@@ -32,6 +32,7 @@ def main(argv: list[str] | None = None) -> int:
     a.add_argument("--monat", required=True, help="JJJJ-MM")
     a.add_argument("--konto", default="1", help="Amazon: Kontokennung (1-4)")
     a.add_argument("--ziel", type=Path, default=Path("exports"))
+    a.add_argument("--shop", default=None, help="Shopify: Shop-Adresse xxx.myshopify.com")
 
     am = sub.add_parser("export-amazon", help="Amazon-Abrechnungen (CSV aus JTL) als EXTF-Stapel")
     am.add_argument("--monat", required=True, help="JJJJ-MM")
@@ -107,7 +108,10 @@ def _abruf(args: argparse.Namespace) -> int:
 
         c = get_credential("wsdatev-shopify")
         abl = Ablage(args.ziel, "shopify", "haupt", args.monat)
-        n = shopify.abrufen(s, c.user, c.password, args.monat, abl)
+        if not args.shop:
+            print("Shopify: --shop xxx.myshopify.com angeben")
+            return 2
+        n = shopify.abrufen(s, args.shop, c.user, c.password, args.monat, abl)
         print(f"Shopify {args.monat}: {n} Transaktionen -> {abl.ordner}")
         return 0
     if args.anbieter == "kaufland":
