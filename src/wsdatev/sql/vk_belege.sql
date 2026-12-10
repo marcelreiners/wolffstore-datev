@@ -55,7 +55,9 @@ SELECT CASE WHEN g.nStornoTyp = 1 THEN 'SR' ELSE 'GS' END, g.cGutschriftNr, ISNU
        ISNULL(r.cRechnungsnr, ''),
        ISNULL((SELECT TOP 1 CONVERT(varchar(12), CAST(p.fMwSt AS decimal(5, 2)))
                FROM Rechnung.tRechnungPosition p JOIN Rechnung.tRechnungPositionEckdaten pe ON pe.kRechnungPosition = p.kRechnungPosition
-               WHERE p.kRechnung = r.kRechnung GROUP BY p.fMwSt ORDER BY SUM(pe.fVKBruttoGesamt) DESC), ''),
+               WHERE p.kRechnung = r.kRechnung GROUP BY p.fMwSt ORDER BY SUM(pe.fVKBruttoGesamt) DESC),
+              (SELECT CONVERT(varchar(12), CAST(MAX(gp.fMwSt) AS decimal(5, 2)))
+               FROM dbo.tGutschriftPos gp WHERE gp.tGutschrift_kGutschrift = g.kGutschrift), ''),
        ISNULL((SELECT TOP 1 a.cAuftragsNr FROM Verkauf.tAuftragRechnung ar JOIN Verkauf.tAuftrag a ON a.kAuftrag = ar.kAuftrag
                WHERE ar.kRechnung = r.kRechnung), ''),
        ''

@@ -90,9 +90,9 @@ def erloeskonto(z: dict[str, str], vk: dict[str, Any], gutschrift: bool = False)
         if not oss:
             return None, f"Kein OSS-Konto für {land}", ""
         return str(oss[0]), DATEV_LAND.get(land, land), f"{_dez(oss[1]):.2f}".replace(".", ",")
-    # Rechnung mit 0 % im Inland: 4100 vor der Kundengruppe (JTL2Datev); Gutschriften tragen im
-    # Kopf oft 0 %, dort entscheidet die Kundengruppe
-    if not gutschrift and _dez(satz) == 0:
+    # 0 % im Inland: 4100 vor der Kundengruppe (JTL2Datev). Gutschriften mit 0 % im Kopf haben
+    # vorher den Satz der Ursprungsrechnung bzw. ihrer Positionen bekommen.
+    if _dez(satz) == 0:
         pass
     elif _int(z.get("kundengruppe", "0")) in vk.get("b2b_kundengruppen", []):
         return str(vk["b2b_konto"]), "", ""
