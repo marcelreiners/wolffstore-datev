@@ -28,3 +28,20 @@ def test_kontoauszug(tmp_path: Path):
                  ("20450", "H", "10.00", "A2", ""), ("5905", "H", "50.00", "1234567890123456", "401"),
                  ("7110", "H", "7.00", "PG-DE-1", ""), ("1461", "H", "900.00", "", "")]
     assert not f
+
+
+
+def test_erstattung_mit_interner_gutschrift_vom_buchungstag(tmp_path: Path):
+    p = tmp_path / "k.csv"
+    p.write_text("\n".join([
+        KOPF,
+        "2026-10-07;SALE_REFUND;'E-DE-7';2026-10-07;a1;;-25,41;0,00;-25,41;V1;;PAYPAL",
+        "2026-10-08;SALE_REFUND;'E-DE-8';2026-10-08;a2;;-5,00;0,00;-5,00;V2;;PAYPAL",
+        "2026-10-19;SALE_REFUND;'E-DE-9';2026-10-19;a3;;-9,00;0,00;-9,00;V3;;PAYPAL",
+    ]), encoding="utf-8")
+    gs = [{"gutschrift": "GS/1", "extern": "0", "storno": "0", "datum": "2026-10-07", "auftrag": "a1"},
+          {"gutschrift": "E-DE-8", "extern": "1", "storno": "0", "datum": "2026-10-08", "auftrag": "a2"},
+          {"gutschrift": "GS/2", "extern": "0", "storno": "0", "datum": "2026-10-08", "auftrag": "a2"},
+          {"gutschrift": "GS/3", "extern": "0", "storno": "0", "datum": "2026-09-25", "auftrag": "a3"}]
+    b, _ = ob.baue_buchungen(ob.lese_kontoauszug(p), KONTEN, date(2026, 10, 1), date(2026, 10, 31), gs)
+    assert [x.belegfeld1 for x in b] == ["GS/1", "E-DE-8", "E-DE-9"]

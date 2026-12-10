@@ -54,6 +54,8 @@ def main(argv: list[str] | None = None) -> int:
     ot = sub.add_parser("export-otto", help="OTTO-Kontoauszug (CSV aus dem Partnerportal) als EXTF-Stapel")
     ot.add_argument("--monat", required=True, help="JJJJ-MM")
     ot.add_argument("--datei", type=Path, required=True, help="Kontoauszug_JJJJ-MM-01_JJJJ-MM-TT.csv")
+    ot.add_argument("--gutschriften", type=Path, help="CSV der JTL-Gutschriften (ohne: direkt aus JTL holen)")
+    ot.add_argument("--jtl-skript", type=Path, default=None)
     ot.add_argument("--kontierung", type=Path, default=Path("config/kontierung_jtl2datev.yaml"))
     ot.add_argument("--ziel", type=Path, default=None)
 
@@ -287,7 +289,18 @@ def _export_otto(args: argparse.Namespace) -> int:
 
     j, m, von, bis = _monat(args.monat)
     kont = yaml.safe_load(args.kontierung.read_text(encoding="utf-8"))
-    buchungen, befunde = ob.baue_buchungen(ob.lese_kontoauszug(args.datei), kont["otto"], von, bis)
+    import csv
+    from datetime import timedelta
+
+    if not args.gutschriften:
+        from wsdatev import jtl
+
+        sql = jtl.sql_vorlage("otto_gutschriften.sql", von=von - timedelta(days=5), bis=bis + timedelta(days=2))
+        args.gutschriften = jtl.abfrage_csv(sql, Path("exports") / "rohdaten" / "otto" / "jtl" / f"{args.monat}.csv",
+                                            args.jtl_skript or jtl.STANDARD_SKRIPT)
+    with args.gutschriften.open(encoding="utf-8-sig", newline="") as fh:
+        gs = list(csv.DictReader(fh, delimiter=";"))
+    buchungen, befunde = ob.baue_buchungen(ob.lese_kontoauszug(args.datei), kont["otto"], von, bis, gs)
     ziel = args.ziel or Path("exports") / f"EXTF_OTTO_{args.monat}.csv"
     _schreibe(ziel, kont, j, m, von, bis, buchungen, "OTTO")
     print(f"{len(buchungen)} Buchungen -> {ziel}; {len(befunde)} Fehler")
@@ -320,7 +333,8 @@ def _monat_export(args: argparse.Namespace) -> int:
             **gemeinsam, transaktionen=None, belege=None, ziel=ordner / f"EXTF_PayPal_{args.monat}.csv"))))
         if args.otto_datei:
             schritte.append(("OTTO", lambda: _export_otto(argparse.Namespace(
-                monat=args.monat, datei=args.otto_datei, kontierung=args.kontierung,
+                monat=args.monat, datei=args.otto_datei, kontierung=args.kontierung, gutschriften=None,
+                jtl_skript=args.jtl_skript,
                 ziel=ordner / f"EXTF_OTTO_{args.monat}.csv"))))
     protokoll = [f"wsdatev Monatsexport {args.monat} Teil {args.teil or 'ganz'} – {datetime.now():%d.%m.%Y %H:%M}", ""]
     gesamt = 0

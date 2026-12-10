@@ -110,13 +110,3 @@ def test_betrag_und_zahlungstag_kennung_ohne_unterstrich_und_teilerstattung():
     assert ("2026-10-12", "20300", "S", "9.00", "RE/20") in z
     assert ("2026-10-12", "99997", "H", "5.00", "A-1") in z
     assert ("2026-10-14", "20300", "H", "1.00", "GS/5") in z   # Teilerstattung zur Gutschrift
-
-
-def test_teilzahlung_nicht_an_rechnung_mit_transaktions_id():
-    b, _ = lauf([tx("T0006", "38.99", "2026-10-09T20:15:30+0000", tid="G"),
-                 tx("T0006", "1.00", "2026-10-09T20:15:15+0000", tid="H", inv="I-1")],
-                [beleg("RE/40", betrag="38.99", tid="G", zeit="2026-10-09 20:15:17"),
-                 beleg("RE/40", betrag="1.00", zeit="2026-10-09 20:15:17")])
-    z = zeilen(b)
-    assert ("2026-10-09", "20300", "S", "38.99", "RE/40") in z
-    assert ("2026-10-09", "20300", "S", "1.00", "I-1") in z

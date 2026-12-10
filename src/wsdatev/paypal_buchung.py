@@ -149,9 +149,6 @@ class Zuordner:
             if b.art == "GS" and b.rechnung:
                 self.gutschriften[b.rechnung].append(b)
         self.vergeben: set[str] = set()
-        # Rechnungen, zu denen JTL schon eine Zahlung mit Transaktions-ID kennt: JTL2Datev ordnet
-        # ihnen keine weitere Zahlung über Betrag/Zeit zu (z. B. 1,00-Teilzahlungen)
-        self.mit_tx: set[str] = {b.belegnr for b in belege if b.art == "RE" and b.transaktion_id}
         self.zahlung_zu_rechnung: dict[str, Beleg] = {}   # PayPal-Transaktion -> Rechnung (dieser Lauf)
 
     def merke(self, tx_id: str, b: Beleg) -> None:
@@ -195,8 +192,7 @@ class Zuordner:
                 return self._nimm(k, betrag), "invoice_id"
         if zeit is not None:
             k = sorted((abs(b.zeit_utc - zeit), b.belegnr, b) for b in self.belege
-                       if b.art == art and b.belegnr not in self.vergeben and b.belegnr not in self.mit_tx
-                       and b.zeit_utc is not None
+                       if b.art == art and b.belegnr not in self.vergeben and b.zeit_utc is not None
                        and abs(b.betrag) == abs(betrag) and abs(b.zeit_utc - zeit) <= ZEIT_TOLERANZ)
             # nächstliegender Beleg; mehrdeutig nur bei gleichem Abstand
             if len(k) == 1 or (k and k[0][0] != k[1][0]):
@@ -207,7 +203,7 @@ class Zuordner:
             # zweite Stufe: gleicher Betrag, JTL-Zahlung ohne Transaktions-ID am selben Tag
             tag = zeit.astimezone(BERLIN).date()
             k = [b for b in self.belege
-                 if b.art == art and b.belegnr not in self.vergeben and b.belegnr not in self.mit_tx
+                 if b.art == art and b.belegnr not in self.vergeben and not b.transaktion_id
                  and b.zahlung_datum == tag and abs(b.betrag) == abs(betrag)
                  and (not self.paypal_zahlungsarten or b.zahlungsart in self.paypal_zahlungsarten)]
             if len({b.belegnr for b in k}) == 1:
