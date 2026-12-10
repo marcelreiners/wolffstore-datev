@@ -15,7 +15,8 @@ SELECT r.cRechnungsnr AS belegnr, 'RE' AS art, r.cRechnungsnr AS rechnung,
        CONVERT(varchar(19), a.dErstellt AT TIME ZONE 'W. Europe Standard Time' AT TIME ZONE 'UTC', 120) AS zeit_utc,
        CONVERT(varchar(12), r.kZahlungsart) AS zahlungsart,
        CONVERT(varchar(12), ISNULL(k.nDebitorennr, 0)) AS kunden_debitor,
-       ISNULL(CONVERT(varchar(10), z.dDatum, 120), '') AS zahlung_datum
+       ISNULL(CONVERT(varchar(10), z.dDatum, 120), '') AS zahlung_datum,
+       CONVERT(varchar(19), r.dErstellt AT TIME ZONE 'W. Europe Standard Time' AT TIME ZONE 'UTC', 120) AS re_erstellt_utc
 FROM a
 JOIN Verkauf.tAuftragRechnung ar ON ar.kAuftrag = a.kAuftrag
 JOIN Rechnung.tRechnung r ON r.kRechnung = ar.kRechnung
@@ -28,7 +29,7 @@ SELECT g.cGutschriftNr, 'GS', r.cRechnungsnr,
        CONVERT(varchar(40), g.fPreis), '', '',
        CONVERT(varchar(19), g.dErstellt AT TIME ZONE 'W. Europe Standard Time' AT TIME ZONE 'UTC', 120),
        CONVERT(varchar(12), r.kZahlungsart),
-       CONVERT(varchar(12), ISNULL(k.nDebitorennr, 0)), ''
+       CONVERT(varchar(12), ISNULL(k.nDebitorennr, 0)), '', ''
 FROM dbo.tgutschrift g
 JOIN Rechnung.tRechnung r ON r.kRechnung = g.kRechnung
 LEFT JOIN dbo.tKunde k ON k.kKunde = r.kKunde

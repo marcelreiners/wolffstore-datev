@@ -33,7 +33,7 @@ ZEIT_TOLERANZ = timedelta(seconds=120)
 
 # Spalten der JTL-Abfrage (sql/paypal_belege.sql)
 BELEG_SPALTEN = ["belegnr", "art", "rechnung", "betrag", "transaktion_id", "ext_auftrag", "zeit_utc",
-                 "zahlungsart", "kunden_debitor", "zahlung_datum"]
+                 "zahlungsart", "kunden_debitor", "zahlung_datum", "re_erstellt_utc"]
 
 # Ereigniscodes -> Art der Buchung
 ZAHLUNG = "zahlung"        # Kundenzahlung (Eingang) bzw. eigene Zahlung (Ausgang -> Kreditor)
@@ -76,6 +76,7 @@ class Beleg:
     kunden_debitor: str
     rechnung: str = ""   # bei Gutschriften: Ursprungsrechnung
     zahlung_datum: date | None = None   # Tag der JTL-Zahlung (tZahlung.dDatum)
+    re_erstellt: datetime | None = None   # Erstellzeit der Rechnung (UTC)
 
 
 def _dez(s: Any) -> Decimal:
@@ -111,7 +112,7 @@ def lese_belege(zeilen: Iterable[dict[str, str]]) -> list[Beleg]:
                   z.get("transaktion_id", "").strip(), z.get("ext_auftrag", "").strip(),
                   _zeit(z.get("zeit_utc", "")), z.get("zahlungsart", "").strip(),
                   _debitor(z.get("kunden_debitor", "")), z.get("rechnung", "").strip(),
-                  _tag(z.get("zahlung_datum", "")))
+                  _tag(z.get("zahlung_datum", "")), _zeit(z.get("re_erstellt_utc", "")))
             for z in zeilen]
 
 
@@ -193,6 +194,8 @@ class Zuordner:
         if zeit is not None:
             k = sorted((abs(b.zeit_utc - zeit), b.belegnr, b) for b in self.belege
                        if b.art == art and b.belegnr not in self.vergeben and b.zeit_utc is not None
+                       # wie JTL2Datev: nur Rechnungen, die zur Zahlungszeit schon existierten
+                       and (b.re_erstellt is None or b.re_erstellt <= zeit)
                        and abs(b.betrag) == abs(betrag) and abs(b.zeit_utc - zeit) <= ZEIT_TOLERANZ)
             # nächstliegender Beleg; mehrdeutig nur bei gleichem Abstand
             if len(k) == 1 or (k and k[0][0] != k[1][0]):
@@ -206,9 +209,11 @@ class Zuordner:
                  if b.art == art and b.belegnr not in self.vergeben and not b.transaktion_id
                  and b.zahlung_datum == tag and abs(b.betrag) == abs(betrag)
                  and (not self.paypal_zahlungsarten or b.zahlungsart in self.paypal_zahlungsarten)]
-            if len({b.belegnr for b in k}) == 1:
-                self.vergeben.add(k[0].belegnr)
-                return k[0], "betrag_tag"
+            if k:
+                # wie JTL2Datev: bei mehreren Kandidaten der Reihe nach (kleinste Rechnungsnummer)
+                b = min(k, key=lambda x: x.belegnr)
+                self.vergeben.add(b.belegnr)
+                return b, "betrag_tag"
         return None, "keiner"
 
     def _nimm(self, kand: list[Beleg], betrag: Decimal) -> Beleg:

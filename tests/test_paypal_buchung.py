@@ -110,3 +110,16 @@ def test_betrag_und_zahlungstag_kennung_ohne_unterstrich_und_teilerstattung():
     assert ("2026-10-12", "20300", "S", "9.00", "RE/20") in z
     assert ("2026-10-12", "99997", "H", "5.00", "A-1") in z
     assert ("2026-10-14", "20300", "H", "1.00", "GS/5") in z   # Teilerstattung zur Gutschrift
+
+
+def test_reihenfolge_bei_mehrdeutigem_tag_und_rechnung_nach_zahlung():
+    b, _ = lauf([tx("T0006", "9.00", "2026-10-12T12:52:25+0000", tid="Q1"),
+                 tx("T0006", "9.00", "2026-10-12T12:52:27+0000", tid="Q2"),
+                 tx("T0006", "16.19", "2026-10-20T12:01:00+0000", tid="Q3", inv="I3")],
+                [beleg("RE/52", betrag="9.00", zeit="2026-10-09 08:00:00") | {"zahlung_datum": "2026-10-12"},
+                 beleg("RE/51", betrag="9.00", zeit="2026-10-10 08:00:00") | {"zahlung_datum": "2026-10-12"},
+                 beleg("RE/60", betrag="16.19", zeit="2026-10-20 12:01:05") | {"re_erstellt_utc": "2026-10-20 12:07:00"}])
+    z = zeilen(b)
+    assert ("2026-10-12", "20300", "S", "9.00", "RE/51") in z
+    assert ("2026-10-12", "20300", "S", "9.00", "RE/52") in z
+    assert ("2026-10-20", "20300", "S", "16.19", "I3") in z
