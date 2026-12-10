@@ -12,18 +12,33 @@ Keine Einzeldaten von Endkunden. Kontenrahmen: SKR04 (Erlöse 4xxx).
 - `cKundeUstId` bei 38 Rechnungen gesetzt; 4 Werte sehen nicht wie USt-IDs aus (Prüfung nötig).
 - `cUstId` = eigene USt-ID (DE).
 
-## Debitoren je Kanal (Sammeldebitoren)
+## Sammeldebitoren je Marktplatz und Zahlungsanbieter
 
-| Kanal | Debitor | Belegfeld 1 |
-| --- | --- | --- |
-| JTL-Wawi manuell | 20000 | JTL-Rechnungsnummer |
-| Amazon | 20001 | Amazon-Bestellnummer (999-9999999-9999999) statt Rechnungsnummer |
-| Onlineshop (Shopify) | 20300 | JTL-Rechnungsnummer |
-| eBay | 20400 | JTL-Rechnungsnummer |
-| OTTO | 20450 | OTTO-Rechnungsnummer R-DE-244105037-JJJJ-nnnn |
-| Docmorris-Shop | 20500 | JTL-Rechnungsnummer |
-| DE Channel | 20600 | JTL-Rechnungsnummer |
-| B2B/Dienstleistung | Einzeldebitoren 10xxx, 11100 | gegen 4409 |
+Korrektur 10.12.2026: Die Sammeldebitoren hängen an der JTL-Zahlungsart, nicht am
+Verkaufskanal. Quelle ist die Tabelle Zahlungsart → Debitor in JTL2Fibu.xml
+(88 Zahlungsarten, 25 mit Debitor) und die Default-Debitoren der Payment-Module in
+WaWi2FibuConfig.db. Das Zahlungsmodul bucht Geldkonto gegen denselben Debitor,
+dadurch gleicht sich der Debitor aus. Bei Marktplätzen ist der Marktplatz der
+Zahlungsanbieter, im eigenen Shop entscheidet die Zahlungsart.
+
+| Marktplatz / Anbieter | Art | Debitor | JTL-Zahlungsarten | Belegfeld 1 |
+| --- | --- | --- | --- | --- |
+| Amazon | Marktplatz | 20001 | 1 - Amazon, Amazon Payment | Amazon-Bestellnummer statt Rechnungsnummer |
+| eBay | Marktplatz | 20400 | eBay Managed Payments, eBay Rechnungskauf | JTL-Rechnungsnummer |
+| OTTO | Marktplatz | 20450 | Otto.de | OTTO-Rechnungsnummer R-DE-244105037-JJJJ-nnnn |
+| Kaufland.de / .at | Marktplatz | 20350 / 20351 | Kaufland, Kaufland.de / Kaufland.at | JTL-Rechnungsnummer |
+| Zalando | Marktplatz | 20550 | Zalando | JTL-Rechnungsnummer |
+| Limango | Marktplatz | 20900 | Limango | JTL-Rechnungsnummer |
+| PayPal | Zahlungsanbieter | 20300 | PayPal, paypal, PayPal-Express, PayPal (Lastschrift …) | JTL-Rechnungsnummer |
+| Mollie | Zahlungsanbieter | 20500 | Mollie, Mollie/Klarna/Kreditkarte | JTL-Rechnungsnummer |
+| Shopify Payments | Zahlungsanbieter | 20600 | Shopify | JTL-Rechnungsnummer |
+| Stripe | Zahlungsanbieter | 20700 | Stripe (2 Einträge) | JTL-Rechnungsnummer |
+| Sonstige | – | 20200 Parkplatz, 20800 Datenexport | | |
+| ohne Zuordnung | Standard | 20000 | 63 Zahlungsarten ohne Debitor | JTL-Rechnungsnummer |
+| B2B/Dienstleistung | Einzeldebitoren | 10xxx, 11100 | Kundenstamm (Kundengruppe) | gegen 4409 |
+
+Frühere Fassung dieser Datei hatte 20300 als Shopify, 20500 als Docmorris und
+20600 als DE Channel geführt. Das war aus Stichproben im Export geschlossen und falsch.
 
 ## Erlöskonten
 
