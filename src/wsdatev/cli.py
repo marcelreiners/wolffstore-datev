@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+from typing import Any
 from pathlib import Path
 
 from wsdatev.compare import schreibe_bericht, vergleiche
@@ -55,9 +56,21 @@ def main(argv: list[str] | None = None) -> int:
     ot.add_argument("--kontierung", type=Path, default=Path("config/kontierung_jtl2datev.yaml"))
     ot.add_argument("--ziel", type=Path, default=None)
 
+    mo = sub.add_parser("monat", help="Monatsexport: alle Module in einen Ordner, mit Protokoll")
+    mo.add_argument("--monat", required=True, help="JJJJ-MM")
+    mo.add_argument("--teil", type=int, choices=[0, 1, 2], default=0,
+                    help="1 = VK 01.-20.; 2 = VK 21.-Ende + Zahlungsmodule des Monats; 0 = alles für den ganzen Monat")
+    mo.add_argument("--otto-datei", type=Path, default=None, help="OTTO-Kontoauszug (CSV); ohne: OTTO auslassen")
+    mo.add_argument("--ohne-abruf", action="store_true", help="vorhandene PayPal-Rohdaten nutzen")
+    mo.add_argument("--kontierung", type=Path, default=Path("config/kontierung_jtl2datev.yaml"))
+    mo.add_argument("--jtl-skript", type=Path, default=None)
+    mo.add_argument("--ziel", type=Path, default=None, help="Ordner (Standard: exports/JJJJ-MM)")
+
     args = p.parse_args(argv)
     if args.befehl == "export-amazon":
         return _export_amazon(args)
+    if args.befehl == "monat":
+        return _monat_export(args)
     if args.befehl == "export-otto":
         return _export_otto(args)
     if args.befehl == "export-paypal":
@@ -267,3 +280,50 @@ def _export_otto(args: argparse.Namespace) -> int:
     for b in befunde[:60]:
         print(f"  {b.art}: {b.text} ({b.betrag})")
     return 1 if befunde else 0
+
+
+def _monat_export(args: argparse.Namespace) -> int:
+    """Führt die Module nacheinander aus; ein Fehler in einem Modul hält die anderen nicht auf."""
+    import contextlib
+    import io
+    from datetime import datetime
+
+    ordner = args.ziel or Path("exports") / args.monat
+    ordner.mkdir(parents=True, exist_ok=True)
+    t = f"_T{args.teil}" if args.teil else ""
+    gemeinsam = dict(monat=args.monat, kontierung=args.kontierung, jtl_skript=args.jtl_skript)
+    schritte: list[tuple[str, Any]] = [
+        ("VK", lambda: _export_vk(argparse.Namespace(**gemeinsam, teil=args.teil, belege=None,
+                                                      ziel=ordner / f"EXTF_VK_{args.monat}{t}.csv"))),
+    ]
+    if args.teil != 1:
+        schritte.append(("Amazon", lambda: _export_amazon(argparse.Namespace(
+            **gemeinsam, positionen=None, koepfe=None, kusers="3,14", ziel=ordner / f"EXTF_Amazon_{args.monat}.csv"))))
+        if not args.ohne_abruf:
+            schritte.append(("PayPal-Abruf", lambda: _abruf(argparse.Namespace(
+                anbieter="paypal", monat=args.monat, konto="1", ziel=Path("exports")))))
+        schritte.append(("PayPal", lambda: _export_paypal(argparse.Namespace(
+            **gemeinsam, transaktionen=None, belege=None, ziel=ordner / f"EXTF_PayPal_{args.monat}.csv"))))
+        if args.otto_datei:
+            schritte.append(("OTTO", lambda: _export_otto(argparse.Namespace(
+                monat=args.monat, datei=args.otto_datei, kontierung=args.kontierung,
+                ziel=ordner / f"EXTF_OTTO_{args.monat}.csv"))))
+    protokoll = [f"wsdatev Monatsexport {args.monat} Teil {args.teil or 'ganz'} – {datetime.now():%d.%m.%Y %H:%M}", ""]
+    gesamt = 0
+    for name, schritt in schritte:
+        puffer = io.StringIO()
+        try:
+            with contextlib.redirect_stdout(puffer):
+                rc = schritt()
+            status = "OK" if rc == 0 else "MIT FEHLERN"
+        except Exception as e:  # noqa: BLE001 – Modulfehler protokollieren, weitermachen
+            rc, status = 1, f"ABGEBROCHEN: {type(e).__name__}: {str(e)[:300]}"
+        gesamt |= rc
+        protokoll += [f"== {name}: {status}", puffer.getvalue().rstrip(), ""]
+        print(f"{name}: {status}")
+    if args.teil != 1 and not args.otto_datei:
+        protokoll.append("Hinweis: OTTO ausgelassen (--otto-datei fehlt).")
+    protokoll.append("Nicht automatisch: Kaufland (gesperrt), Mollie, Shopify, eBay (Zugänge fehlen), Billbee.")
+    (ordner / "protokoll.txt").write_text("\n".join(protokoll) + "\n", encoding="utf-8")
+    print(f"Protokoll: {ordner / 'protokoll.txt'}")
+    return gesamt

@@ -10,17 +10,18 @@ Plan und Hintergrund: Claude Doc „JTL2Datev ersetzen: Analyse und Vorschlag Ei
 
 | Modul | Quelle | Status |
 | --- | --- | --- |
-| Verkaufsbelege (VK) | JTL-Datenbank | Grundgerüst |
-| Amazon (MoreWolff, smartwash) | Settlements aus JTL (`export-amazon`), 09+10/2026 saldengleich mit JTL2Datev | Parallelbetrieb |
-| eBay | eBay Finances API | geplant |
-| OTTO | Kontoauszug (manuell) / API prüfen | geplant |
-| Kaufland | Kaufland Seller API | geplant |
-| Zalando | Zalando-Abrechnung | geplant |
-| Shopify Payments | Shopify Admin API | geplant |
-| Stripe | Stripe API (Balance Transactions) | geplant |
-| PayPal | PayPal Transaction Search API | geplant |
-| Mollie | Mollie Settlements API | geplant |
-| Billbee (wolffstore_gmbh) | Billbee-Rechnungen + DATEV-Export aus Billbee, Amazon-Abrechnungen/Auszahlungen des Kontos wolffstore_gmbh | später (eigenes Modul) |
+| Verkaufsbelege (VK) | JTL-Datenbank (`export-vk --teil 1/2`) | Parallelbetrieb: 10/2026 abgeglichen (Teil 2 identisch, Teil 1 bis auf 2× 0,01 € und 2 Debitoren) |
+| Amazon (MoreWolff, smartwash) | Settlements aus JTL (`export-amazon`) | Parallelbetrieb: 09+10/2026 saldengleich |
+| PayPal | PayPal Transaction Search API (`abruf paypal`, `export-paypal`) | Parallelbetrieb: 10/2026 je Gegenkonto gleich |
+| OTTO | Kontoauszug-CSV aus dem Partnerportal (`export-otto`) | Parallelbetrieb: 10/2026 summengleich |
+| Kaufland | Seller API, Buchungsreport (`abruf kaufland`) | vorbereitet; Konto derzeit gesperrt |
+| Mollie | Mollie Balances API (`abruf mollie`) | vorbereitet; Zugang fehlt |
+| Shopify Payments | Shopify Admin API (`abruf shopify`) | vorbereitet; Zugang fehlt |
+| eBay | eigene eBay-App oder Transaktionsbericht | offen (Jera-Zugang nicht übertragbar) |
+| Zalando, Stripe | – | 2026 keine Umsätze |
+| Billbee (wolffstore_gmbh) | Billbee-Rechnungen + DATEV-Export aus Billbee | später (eigenes Modul) |
+
+Offene Konten-/Zuordnungsfragen für den Steuerberater: `docs/offene-punkte-steuerberater.md`.
 
 ## Datenschutz (DSGVO)
 
@@ -32,12 +33,31 @@ Plan und Hintergrund: Claude Doc „JTL2Datev ersetzen: Analyse und Vorschlag Ei
 - Tests und Entwicklung nur mit pseudonymisierten Beispieldaten. Exporte (`exports/`) sind von Git ausgeschlossen.
 - Das Vergleichsskript gibt Abweichungen ohne Buchungstext und ohne Namen aus.
 
-## Nutzung (Entwurf)
+## Nutzung
+
+Auf dem WS-PC im Ordner des Repos (venv aktiv):
 
 ```
-python -m wsdatev compare ALT.csv NEU.csv          # zwei EXTF-Buchungsstapel vergleichen
-python -m wsdatev export-vk --monat 2026-11        # Verkaufsbelege exportieren (in Arbeit)
+git pull
+pip install -e .                       # nach Änderungen an pyproject.toml
+
+# Teil 1 (nach dem 20.): Verkaufsbelege 01.–20.
+python -m wsdatev monat --monat 2026-11 --teil 1
+
+# Teil 2 (nach Monatsende): Verkaufsbelege 21.–Ende, Amazon, PayPal, OTTO
+python -m wsdatev monat --monat 2026-11 --teil 2 --otto-datei "C:\…\Kontoauszug_2026-11-01_2026-11-30.csv"
 ```
+
+Ergebnis: `exports\2026-11\EXTF_*.csv` und `protokoll.txt` (Anzahl Buchungen, Fehler, Warnungen je
+Modul). Ein Fehler in einem Modul hält die anderen nicht auf; das Protokoll nennt ihn.
+Die EXTF-Dateien gehen wie bisher an den Steuerberater.
+
+Einzelne Module: `export-vk`, `export-amazon`, `abruf paypal` + `export-paypal`, `export-otto`.
+Abgleich mit JTL2Datev: `python -m wsdatev compare <alt.csv> <neu.csv> --bericht abgleich.csv`.
+
+Zugänge liegen in der Windows-Anmeldeinformationsverwaltung (`wsdatev-paypal`, später
+`wsdatev-kaufland`, `wsdatev-mollie`, `wsdatev-shopify`), die JTL-Datenbank wird nur lesend über
+`C:\Sammelordner_Team\_tools\jtl_query.ps1 -Ziel WS` angesprochen.
 
 ## Aufbau
 
