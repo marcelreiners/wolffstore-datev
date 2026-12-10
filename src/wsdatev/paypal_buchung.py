@@ -194,8 +194,6 @@ class Zuordner:
         if zeit is not None:
             k = sorted((abs(b.zeit_utc - zeit), b.belegnr, b) for b in self.belege
                        if b.art == art and b.belegnr not in self.vergeben and b.zeit_utc is not None
-                       # wie JTL2Datev: nur Rechnungen, die zur Zahlungszeit schon existierten
-                       and (b.re_erstellt is None or b.re_erstellt <= zeit)
                        and abs(b.betrag) == abs(betrag) and abs(b.zeit_utc - zeit) <= ZEIT_TOLERANZ)
             # nächstliegender Beleg; mehrdeutig nur bei gleichem Abstand
             if len(k) == 1 or (k and k[0][0] != k[1][0]):

@@ -122,4 +122,4 @@ def test_reihenfolge_bei_mehrdeutigem_tag_und_rechnung_nach_zahlung():
     z = zeilen(b)
     assert ("2026-10-12", "20300", "S", "9.00", "RE/51") in z
     assert ("2026-10-12", "20300", "S", "9.00", "RE/52") in z
-    assert ("2026-10-20", "20300", "S", "16.19", "I3") in z
+    assert ("2026-10-20", "20300", "S", "16.19", "RE/60") in z   # Erstellzeit der Rechnung zählt nicht
