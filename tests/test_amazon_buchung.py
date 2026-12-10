@@ -48,13 +48,13 @@ def test_erstattung_getrennt_und_neue_typen():
          pos("Refund", "ItemPrice", "Principal", "-20.00"),
          pos("AmazonFees", "Vine Enrollment Fee", "Base fee", "-170.00", order=""),
          pos("Debt Adjustment", "Cross-Account Debt Adjustment against BE", "", "0.84", order="")]
-    kont = [dict(KONT[0], FEE_VINE="5904")]
+    kont = [dict(KONT[0], FEE_VINE="5904", CORRECTION="1370")]
     b, f = baue_buchungen(p, [], kont, date(2026, 10, 1), date(2026, 10, 31))
     assert not f
     deb = sorted((x.soll_haben, x.umsatz) for x in b if x.gegenkonto == "20001")
     assert deb == [("H", Decimal("20.00")), ("S", Decimal("20.00"))]
     assert any(x.gegenkonto == "5904" and x.bu_schluessel == "401" for x in b)
-    assert any(x.gegenkonto == "1463" and x.bu_schluessel == "" for x in b)
+    assert any(x.gegenkonto == "1370" and x.bu_schluessel == "" for x in b)
 
 
 def test_auszahlung_am_tag_der_letzten_position():

@@ -73,8 +73,8 @@ REGELN: dict[tuple[str, str], str] = {
     ("AmazonFees", "*"): "FEE_OTHER_VARIOUS",
     ("FBAFees", "FBA Inventory Storage Fee"): "FEE_FBA_OTHERS_STORAGE",
     ("FBAFees", "*"): "FEE_FBA_OTHERS",
-    ("Debt Adjustment", "*"): TRANSIT,
-    ("Transfers", "*"): TRANSIT,
+    ("Debt Adjustment", "*"): "CORRECTION",   # JTL2Datev 10/2026: 1370
+    ("Transfers", "*"): "CORRECTION",
 }
 
 # Gebührenkonten bekommen bei aktivem § 13b den BU-Schlüssel; Erstattungen und
@@ -151,6 +151,10 @@ def baue_buchungen(
 
     ``auszahlung_nach``: "letzte_position" (wie JTL2Datev: Tag der spätesten Position der
     Abrechnung) oder "einzahlung" (Einzahlungsdatum laut Abrechnungskopf).
+
+    Wichtig: Bei "letzte_position" müssen ``positionen`` ALLE Positionen jeder Abrechnung
+    enthalten, deren Auszahlung in Frage kommt, nicht nur die des Monats; sonst wird der
+    Tag der letzten Position zu früh angenommen.
     """
     befunde: list[Befund] = []
     summen: dict[tuple, Decimal] = defaultdict(Decimal)
@@ -195,6 +199,8 @@ def baue_buchungen(
             bu = str(eintrag.get("TAXSTKEY_AEU") or "") if eintrag.get("TAX13B") and schluessel not in OHNE_BU else ""
             beleg = p.get("order_id", "") or p["settlement_id"]
         art = "R" if p["transaction_type"].lower().startswith("refund") else ""
+        if schluessel != DEBITOR:
+            art += "+" if betrag > 0 else "-"   # Soll und Haben getrennt, wie JTL2Datev
         summen[(tag, str(eintrag["LEDGER"]), gegen, bu, beleg, art)] += betrag
 
     for k in koepfe:
