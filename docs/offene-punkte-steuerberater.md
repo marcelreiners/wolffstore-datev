@@ -18,3 +18,5 @@ werden am Ende gesammelt mit dem Steuerberater besprochen (Vorgabe Marcel, 10.12
 | 11 | VK | Debitor aus heutigem Kundenstamm: ein Kunde hat inzwischen eine Debitorennummer, bisher 20000 gebucht | wsdatev nimmt den heutigen Stand |
 | 12 | VK | Leistungsdatum in JTL nachträglich geändert (58 Rechnungen in 10/2026 anders als im Alt-Export) | wsdatev nimmt den heutigen Stand |
 | 13 | VK | Debitoren-Stammdaten (Stamm_DebKred) enthalten Personendaten (Adresse, Telefon, E-Mail) | noch nicht gebaut |
+| 14 | Mollie | Klarna über Mollie (30–70 Zahlungen/Monat 2026) erscheint in keinem alten Mollie-Stapel; alte Stapel buchen nur wenige Rechnungen mit Zahlungsart „1“ (ID 66) auf 20001/20000 | klärt sich mit Mollie-Zugang |
+| 15 | Zahlungsarten | Zahlungsart „1“ (ID 66, alt „1 - Amazon“ → 20001): 2026 monatlich Hunderte Zahlungen | Debitor 20001 |
