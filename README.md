@@ -52,6 +52,12 @@ Ergebnis: `exports\2026-11\EXTF_*.csv` und `protokoll.txt` (Anzahl Buchungen, Fe
 Modul). Ein Fehler in einem Modul hält die anderen nicht auf; das Protokoll nennt ihn.
 Die EXTF-Dateien gehen wie bisher an den Steuerberater.
 
+Einstellungen pflegen (Zahlungsarten → Debitor mit Positivliste, Erlöskonten, Konten der Anbieter,
+Export starten): `python -m wsdatev einstellungen` öffnet eine Seite im Browser, nur auf diesem PC
+(127.0.0.1:8765). Änderungen landen in `config/einstellungen.yaml` und überlagern die aus JTL2Datev
+übernommene `config/kontierung_jtl2datev.yaml`, die unverändert bleibt. Ist dort eine Positivliste
+gespeichert, meldet der VK-Export jede Zahlungsart ohne Debitor, die nicht freigegeben ist.
+
 Einzelne Module: `export-vk`, `export-amazon`, `abruf paypal` + `export-paypal`, `export-otto`.
 Abgleich mit JTL2Datev: `python -m wsdatev compare <alt.csv> <neu.csv> --bericht abgleich.csv`.
 

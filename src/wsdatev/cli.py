@@ -7,6 +7,7 @@ from typing import Any
 from pathlib import Path
 
 from wsdatev.compare import schreibe_bericht, vergleiche
+from wsdatev.einstellungen import lade_kontierung
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -69,9 +70,19 @@ def main(argv: list[str] | None = None) -> int:
     mo.add_argument("--jtl-skript", type=Path, default=None)
     mo.add_argument("--ziel", type=Path, default=None, help="Ordner (Standard: exports/JJJJ-MM)")
 
+    ui = sub.add_parser("einstellungen", help="Einstellungen im Browser pflegen (nur lokal)")
+    ui.add_argument("--port", type=int, default=8765)
+    ui.add_argument("--kontierung", type=Path, default=Path("config/kontierung_jtl2datev.yaml"))
+    ui.add_argument("--nicht-oeffnen", action="store_true")
+
     args = p.parse_args(argv)
     if args.befehl == "export-amazon":
         return _export_amazon(args)
+    if args.befehl == "einstellungen":
+        from wsdatev import ui as oberflaeche
+
+        oberflaeche.starten(args.port, args.kontierung, not args.nicht_oeffnen)
+        return 0
     if args.befehl == "monat":
         return _monat_export(args)
     if args.befehl == "export-otto":
@@ -163,7 +174,7 @@ def _export_amazon(args: argparse.Namespace) -> int:
     j, m = (int(x) for x in args.monat.split("-"))
     von = date(j, m, 1)
     bis = date(j + (m == 12), m % 12 + 1, 1) - timedelta(days=1)
-    kont = yaml.safe_load(args.kontierung.read_text(encoding="utf-8"))
+    kont = lade_kontierung(args.kontierung)
     if not (args.positionen and args.koepfe):
         from wsdatev import jtl
 
@@ -225,7 +236,7 @@ def _export_paypal(args: argparse.Namespace) -> int:
     from wsdatev import paypal_buchung as pb
 
     j, m, von, bis = _monat(args.monat)
-    kont = yaml.safe_load(args.kontierung.read_text(encoding="utf-8"))
+    kont = lade_kontierung(args.kontierung)
     tx_pfad = args.transaktionen or Path("exports") / "rohdaten" / "paypal" / "haupt" / args.monat / "transaktionen.json"
     transaktionen = json.loads(tx_pfad.read_text(encoding="utf-8"))
     if not args.belege:
@@ -261,7 +272,7 @@ def _export_vk(args: argparse.Namespace) -> int:
         bis = date(j, m, 20)
     elif args.teil == 2:
         von = date(j, m, 21)
-    kont = yaml.safe_load(args.kontierung.read_text(encoding="utf-8"))
+    kont = lade_kontierung(args.kontierung)
     if not args.belege:
         from wsdatev import jtl
 
@@ -271,7 +282,9 @@ def _export_vk(args: argparse.Namespace) -> int:
     with args.belege.open(encoding="utf-8-sig", newline="") as fh:
         zeilen = list(csv.DictReader(fh, delimiter=";"))
     za = {str(k): str(v) for k, v in (kont.get("debitor_je_zahlungsart") or {}).items()}
-    buchungen, befunde = vb.baue_buchungen(zeilen, kont["vk"], za, von, bis)
+    frei = kont.get("zahlungsarten_freigegeben")
+    buchungen, befunde = vb.baue_buchungen(zeilen, kont["vk"], za, von, bis,
+                                           {str(x) for x in frei} if frei is not None else None)
     teil = f"_T{args.teil}" if args.teil else ""
     ziel = args.ziel or Path("exports") / f"EXTF_VK_{args.monat}{teil}.csv"
     _schreibe(ziel, kont, j, m, von, bis, buchungen, "VK-Belege")
@@ -288,7 +301,7 @@ def _export_otto(args: argparse.Namespace) -> int:
     from wsdatev import otto_buchung as ob
 
     j, m, von, bis = _monat(args.monat)
-    kont = yaml.safe_load(args.kontierung.read_text(encoding="utf-8"))
+    kont = lade_kontierung(args.kontierung)
     import csv
     from datetime import timedelta
 

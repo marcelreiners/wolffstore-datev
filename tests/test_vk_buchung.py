@@ -91,3 +91,11 @@ def test_null_prozent_rechnung_vor_kundengruppe_gutschrift_nach_kundengruppe():
     assert k["GS/31"].gegenkonto == "4409" and "Leistungsdatum" not in k["GS/31"].extra
     assert k["GS/33"].gegenkonto == "4100"
     assert k["028-9"].belegfeld2 == "" and k["028-9"].extra["Leistungsdatum"] == "30092026"
+
+
+
+def test_warnung_bei_unbekannter_zahlungsart():
+    b, f = vb.baue_buchungen([z(zahlungsart="99", zahlungsart_name="Alt-FF"), z(belegnr="RE/2", zahlungsart="7")],
+                             VK, ZA, date(2026, 10, 1), date(2026, 10, 20), {"7"})
+    assert [x.konto for x in b] == ["20000", "20000"]
+    assert len(f) == 1 and "99" in f[0].text and f[0].art == "warnung"

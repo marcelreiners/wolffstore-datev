@@ -108,7 +108,11 @@ def baue_buchungen(
     debitor_je_zahlungsart: dict[str, str],
     von: date,
     bis: date,
+    freigegeben: set[str] | None = None,
 ) -> tuple[list[Buchung], list[Befund]]:
+    """``freigegeben``: Positivliste der Zahlungsarten ohne eigenen Debitor (landen bewusst auf dem
+    Standard-Debitor). Ist sie gesetzt, wird jede andere Zahlungsart ohne Debitor gemeldet."""
+    unbekannt: dict[str, list] = {}
     zeilen = [z for z in zeilen if (d := _tag(z["belegdatum"])) is not None and von <= d <= bis]
     befunde: list[Befund] = []
     summe_beleg: dict[tuple[str, str], Decimal] = defaultdict(Decimal)
@@ -125,6 +129,11 @@ def baue_buchungen(
         debitor = kd if _int(kd) > 0 else debitor_je_zahlungsart.get((z.get("zahlungsart") or "").strip(), "")
         if not debitor:
             debitor = str(vk.get("standard_debitor", 20000))
+            za = (z.get("zahlungsart") or "").strip()
+            if freigegeben is not None and za not in freigegeben:
+                e = unbekannt.setdefault(za, [z.get("zahlungsart_name", ""), 0, Decimal(0)])
+                e[1] += 1
+                e[2] += betrag
         gutschrift = art in ("GS", "SR")
         if gutschrift and _dez(z.get("steuersatz")) == 0 and (z.get("re_steuersatz") or "").strip():
             # Gutschrift mit 0 % im Kopf: Steuersatz der Ursprungsrechnung (wie JTL2Datev)
@@ -160,5 +169,8 @@ def baue_buchungen(
             belegdatum=_tag(z["belegdatum"]), belegfeld1=beleg1[:36],
             belegfeld2=(z.get("bezug_re") or "")[:36] if gutschrift and not amazon else "", wkz="",
             buchungstext=(z.get("kundenname") or "")[:60], extra=extra))
+    for za, (name, n, summe) in sorted(unbekannt.items()):
+        befunde.append(Befund("warnung", f"Zahlungsart {za or '–'} ({name}) ohne Debitor und nicht freigegeben: "
+                              f"{n} Zeilen auf Standard-Debitor", summe))
     buchungen.sort(key=lambda b: (b.belegdatum, b.belegfeld1))
     return buchungen, befunde
