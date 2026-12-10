@@ -1,0 +1,67 @@
+# Beispielkonfiguration. Kopieren nach config/config.yaml und anpassen.
+# Alle Kontonummern sind PLATZHALTER: in Phase 0 aus den JTL2Datev-Einstellungen übernehmen
+# und mit dem Steuerberater abstimmen. Keine Passwörter in diese Datei!
+
+datev:
+  berater_nr: 0            # Beraternummer des Steuerberaters
+  mandant_nr: 0            # Mandantennummer
+  wj_beginn: "0101"        # Wirtschaftsjahresbeginn TTMM
+  sachkontenlaenge: 4
+  kontenrahmen: "SKR03"    # SKR03 oder SKR04
+  diktatkuerzel: "WS"
+  herkunft: "WS"           # Herkunft-Kz (JTL2Datev: "JE")
+  formatversion: 12        # wie bisherige JTL2Datev-Exporte
+  exportiert_von: "wsdatev"
+  ausgabe_ordner: "exports"
+
+jtl:
+  # Wolffstore-Instanz (NICHT die Fulfillment-Instanz)
+  server: "SERVER\\INSTANZ"
+  datenbank: "eazybusiness"
+  odbc_treiber: "ODBC Driver 18 for SQL Server"
+  # Benutzer/Passwort: Windows-Anmeldeinformationsverwaltung, Dienst "wsdatev-jtl"
+  credential_dienst: "wsdatev-jtl"
+
+belege:
+  praefix_rechnung: "RE-"
+  praefix_gutschrift: "GU-"
+  belegfeld1_max: 36        # EXTF erlaubt 36 Zeichen; prüfen, was bisher exportiert wurde
+  buchungstext_mit_name: false   # DSGVO: Standard ohne Kundennamen
+  gutschriften_wert_null_ignorieren: true
+
+debitoren:
+  modus: "sammel"           # "sammel" | "kundennummer_plus_x" | "aus_jtl"
+  sammeldebitor: 10000
+  offset_x: 10000
+  je_zahlungsart: {}        # z. B. { "PayPal": { EUR: 65000 } }
+
+sachkonten:
+  # Steuerfall -> Konto, BU-Schlüssel (leer = Automatikkonto)
+  inland_19:        { konto: 8400, bu: "" }
+  inland_7:         { konto: 8300, bu: "" }
+  igl_steuerfrei:   { konto: 8125, bu: "" }
+  eu_b2c_oss:       { konto: 8315, bu: "" }   # mit EU-Land und Steuersatz
+  drittland:        { konto: 8120, bu: "" }
+  versand_19:       { konto: 8400, bu: "" }
+
+eu_laender: [AT, BE, BG, CY, CZ, DK, EE, ES, FI, FR, GR, HR, HU, IE, IT, LT, LU, LV, MT, NL, PL, PT, RO, SE, SI, SK]
+
+module:
+  verkauf:   { aktiv: true }
+  amazon:
+    aktiv: true
+    konten:
+      # Je Amazon-Konto ein Eintrag. Zugangsdaten je Konto in der
+      # Anmeldeinformationsverwaltung unter "wsdatev-amazon-<id>".
+      - { id: "konto1", name: "Amazon Konto 1", seller_id: "", marktplaetze: [DE], geldtransit: 1360, gebuehren: 4760 }
+      - { id: "konto2", name: "Amazon Konto 2", seller_id: "", marktplaetze: [DE], geldtransit: 1360, gebuehren: 4760 }
+      - { id: "konto3", name: "Amazon Konto 3", seller_id: "", marktplaetze: [DE], geldtransit: 1360, gebuehren: 4760 }
+      - { id: "konto4", name: "Amazon Konto 4", seller_id: "", marktplaetze: [DE], geldtransit: 1360, gebuehren: 4760 }
+  ebay:      { aktiv: true }
+  otto:      { aktiv: true, quelle: "kontoauszug" }
+  kaufland:  { aktiv: true }
+  zalando:   { aktiv: true }
+  shopify:   { aktiv: true }
+  stripe:    { aktiv: true }
+  paypal:    { aktiv: true }
+  mollie:    { aktiv: true }

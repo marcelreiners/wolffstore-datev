@@ -1,0 +1,24 @@
+# Zugangsdaten und lokale Konfiguration
+config/config.yaml
+config/secrets.yaml
+.env
+*.liz
+
+# Exporte und Kundendaten
+exports/
+*.csv
+!tests/data/*.csv
+!config/extf_*_kopf.csv
+*.zip
+*.xlsx
+*.db
+*.sqlite
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+dist/
+build/
+*.egg-info/
