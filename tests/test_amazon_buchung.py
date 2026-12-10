@@ -65,3 +65,22 @@ def test_auszahlung_am_tag_der_letzten_position():
     assert not [x for x in b if x.gegenkonto == "1463"]
     b, _ = baue_buchungen(p, k, KONT, date(2026, 9, 1), date(2026, 9, 30))
     assert [x.belegdatum for x in b if x.gegenkonto == "1463"] == [date(2026, 9, 29)]
+
+
+def test_marktplatz_ohne_verrechnung_und_epr_ohne_bu():
+    kont = KONT + [{"TYP": "Amazon.it", "LEDGER": "1874", "DOCASHTRANSIT": 1, "CASHTRANSITLEDGER": "1464",
+                    "TAX13B": 1, "TAXSTKEY_AEU": "401", "FEE_FBA_OTHERS_STORAGE": "5904",
+                    "CORRECTION": "1370", "FEE_ECO_CONTRIBUTION": "5904"}]
+    kont[0] = dict(kont[0], CORRECTION="1370", FEE_ECO_CONTRIBUTION="5904")
+    p = [pos("other-transaction", "other-transaction", "Payable to Amazon", "-0.84", order="", tag="2026-09-07 00:00:00"),
+         pos("Debt Adjustment", "Cross-Account Debt Adjustment against DE", "", "0.84", order="", tag="2026-09-07 00:00:00"),
+         pos("FBAFees", "FBA Inventory Storage Fee", "Base fee", "-0.71", order="", mp="Amazon.it", tag="2026-10-07 00:00:00"),
+         pos("FBAFees", "FBA Inventory Storage Fee", "Tax on fee", "-0.13", order="", mp="Amazon.it", tag="2026-10-07 00:00:00"),
+         pos("AmazonFees", "Amazon service fee for EPR Paper", "Base fee", "-25.02", order="", mp="Amazon.it", tag="2026-10-07 00:00:00")]
+    k = [{"settlement_id": "S1", "kuser": "3", "deposit_date": "2026-10-21", "total_amount": "-25.86", "currency": "EUR"}]
+    b, f = baue_buchungen(p, k, kont, date(2026, 10, 1), date(2026, 10, 31))
+    assert not f
+    aus = [x for x in b if x.gegenkonto in ("1463", "1464")]
+    assert aus[0].konto == "1874" and aus[0].gegenkonto == "1464"
+    epr = [x for x in b if x.umsatz == Decimal("25.02")]
+    assert epr and epr[0].bu_schluessel == ""

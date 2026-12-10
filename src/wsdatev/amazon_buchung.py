@@ -79,7 +79,7 @@ REGELN: dict[tuple[str, str], str] = {
 
 # Gebührenkonten bekommen bei aktivem § 13b den BU-Schlüssel; Erstattungen und
 # Verrechnungskonten nicht.
-OHNE_BU = {TRANSIT, "FEE_REIMBURSAL_LOSTS", "FEE_REIMBURSAL_INSURANCEBENEFIT", "RESERVEAMOUNTBALANCE",
+OHNE_BU = {TRANSIT, "FEE_ECO_CONTRIBUTION", "FEE_REIMBURSAL_LOSTS", "FEE_REIMBURSAL_INSURANCEBENEFIT", "RESERVEAMOUNTBALANCE",
            "TAX_MARKETPLACEFACILITATOR", "CORRECTION", "CORRECTION_VAT", "TAX_ARTICLE"}
 
 
@@ -109,8 +109,18 @@ def _betrag(s: str) -> Decimal:
     return Decimal(s)
 
 
+def _ist_verrechnung(p: dict[str, str]) -> bool:
+    """Verrechnungszeilen zählen nicht für den Marktplatz einer Abrechnung (wie JTL2Datev)."""
+    tt = p.get("transaction_type", "")
+    return (tt in ("Debt Adjustment", "Transfers")
+            or p.get("amount_description") in ("Payable to Amazon", "Successful charge")
+            or p.get("amount_type") in ("Payable to Amazon", "Successful charge"))
+
+
 def regel(transaction_type: str, amount_type: str, beschreibung: str) -> str | None:
     """Erst Betragsart + Beschreibung, dann Transaktionstyp + Betragsart, jeweils genau vor "*"."""
+    if "EPR" in amount_type or "Eco-contribution" in amount_type:
+        return "FEE_ECO_CONTRIBUTION"   # Herstellerverantwortung (z. B. FR): JTL2Datev ohne BU
     for k in ((amount_type, beschreibung), (amount_type, "*"),
               (transaction_type, amount_type), (transaction_type, beschreibung), (transaction_type, "*")):
         if k in REGELN:
@@ -166,7 +176,7 @@ def baue_buchungen(
     letzte_pos: dict[str, date] = {}
     for p in positionen:
         sid = p["settlement_id"]
-        if p.get("marketplace"):
+        if p.get("marketplace") and not _ist_verrechnung(p):
             zaehler[sid][p["marketplace"]] += 1
         t = _datum(p["posted_date"])
         letzte_pos[sid] = max(letzte_pos.get(sid, t), t)
