@@ -31,6 +31,7 @@ POS_SPALTEN = ["settlement_id", "kuser", "transaction_type", "order_id", "market
 KOPF_SPALTEN = ["settlement_id", "kuser", "deposit_date", "total_amount", "currency"]
 
 DEBITOR = "debitor"
+TRANSIT = "CASHTRANSITLEDGER"   # Verrechnung zwischen Amazon-Konten/Marktplätzen
 
 # (amount_type, amount_description) -> Schlüssel der Kontierung oder DEBITOR.
 # "*" passt auf jede Beschreibung. Reihenfolge: genaue Treffer vor "*".
@@ -64,11 +65,21 @@ REGELN: dict[tuple[str, str], str] = {
     ("other-transaction", "DisposalComplete"): "FEE_FBA_RETURN_REMOVALCOMPLETE",
     ("other-transaction", "Vine Enrollment Fee"): "FEE_VINE",
     ("FBA Inventory Reimbursement", "*"): "FEE_REIMBURSAL_LOSTS",
+    ("other-transaction", "Shipping label purchase for return"): "SHIPPINGSERVICEOWN",
+    ("other-transaction", "Payable to Amazon"): "CORRECTION",
+    ("other-transaction", "Successful charge"): "CORRECTION",
+    # Neuere Berichtsform: Transaktionstyp + Betragsart (gefunden im Probelauf 10/2026)
+    ("AmazonFees", "Vine Enrollment Fee"): "FEE_VINE",
+    ("AmazonFees", "*"): "FEE_OTHER_VARIOUS",
+    ("FBAFees", "FBA Inventory Storage Fee"): "FEE_FBA_OTHERS_STORAGE",
+    ("FBAFees", "*"): "FEE_FBA_OTHERS",
+    ("Debt Adjustment", "*"): TRANSIT,
+    ("Transfers", "*"): TRANSIT,
 }
 
 # Gebührenkonten bekommen bei aktivem § 13b den BU-Schlüssel; Erstattungen und
 # Verrechnungskonten nicht.
-OHNE_BU = {"FEE_REIMBURSAL_LOSTS", "FEE_REIMBURSAL_INSURANCEBENEFIT", "RESERVEAMOUNTBALANCE",
+OHNE_BU = {TRANSIT, "FEE_REIMBURSAL_LOSTS", "FEE_REIMBURSAL_INSURANCEBENEFIT", "RESERVEAMOUNTBALANCE",
            "TAX_MARKETPLACEFACILITATOR", "CORRECTION", "CORRECTION_VAT", "TAX_ARTICLE"}
 
 
@@ -98,8 +109,13 @@ def _betrag(s: str) -> Decimal:
     return Decimal(s)
 
 
-def regel(amount_type: str, beschreibung: str) -> str | None:
-    return REGELN.get((amount_type, beschreibung)) or REGELN.get((amount_type, "*"))
+def regel(transaction_type: str, amount_type: str, beschreibung: str) -> str | None:
+    """Erst Betragsart + Beschreibung, dann Transaktionstyp + Betragsart, jeweils genau vor "*"."""
+    for k in ((amount_type, beschreibung), (amount_type, "*"),
+              (transaction_type, amount_type), (transaction_type, beschreibung), (transaction_type, "*")):
+        if k in REGELN:
+            return REGELN[k]
+    return None
 
 
 def marktplatz_eintrag(kontierung: list[dict[str, Any]], marktplatz: str) -> dict[str, Any] | None:
@@ -149,7 +165,7 @@ def baue_buchungen(
         if eintrag is None:
             befunde.append(Befund("fehler", f"Kein Geldkonto für Marktplatz {mp!r}", betrag))
             continue
-        schluessel = regel(p["amount_type"], p["amount_description"])
+        schluessel = regel(p["transaction_type"], p["amount_type"], p["amount_description"])
         if schluessel is None:
             befunde.append(Befund("fehler", f"Unbekannte Position {p['transaction_type']}/"
                                   f"{p['amount_type']}/{p['amount_description']}", betrag))
@@ -163,7 +179,8 @@ def baue_buchungen(
                 continue
             bu = str(eintrag.get("TAXSTKEY_AEU") or "") if eintrag.get("TAX13B") and schluessel not in OHNE_BU else ""
             beleg = p.get("order_id", "") or p["settlement_id"]
-        summen[(tag, str(eintrag["LEDGER"]), gegen, bu, beleg)] += betrag
+        art = "R" if p["transaction_type"].lower().startswith("refund") else ""
+        summen[(tag, str(eintrag["LEDGER"]), gegen, bu, beleg, art)] += betrag
 
     for k in koepfe:
         tag = _datum(k["deposit_date"])
@@ -174,13 +191,13 @@ def baue_buchungen(
         if eintrag is None or not eintrag.get("DOCASHTRANSIT"):
             befunde.append(Befund("warnung", f"Auszahlung {k['settlement_id']} ohne Geldtransitkonto"))
             continue
-        summen[(tag, str(eintrag["LEDGER"]), str(eintrag["CASHTRANSITLEDGER"]), "", k["settlement_id"])] -= \
+        summen[(tag, str(eintrag["LEDGER"]), str(eintrag["CASHTRANSITLEDGER"]), "", k["settlement_id"], "A")] -= \
             _betrag(k["total_amount"])
 
     buchungen = [
         Buchung(umsatz=abs(v), soll_haben="S" if v > 0 else "H", konto=konto, gegenkonto=gegen,
                 belegdatum=tag, belegfeld1=beleg[:36], bu_schluessel=bu, buchungstext="Amazon")
-        for (tag, konto, gegen, bu, beleg), v in sorted(summen.items(), key=lambda kv: kv[0])
+        for (tag, konto, gegen, bu, beleg, _art), v in sorted(summen.items(), key=lambda kv: kv[0])
         if v != 0
     ]
     return buchungen, befunde
