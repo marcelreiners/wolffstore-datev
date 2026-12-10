@@ -11,6 +11,7 @@ Status, Ereigniscode, Rechnungsnummer, Referenzen). Käuferdaten
 
 from __future__ import annotations
 
+from datetime import timedelta
 from typing import Any
 
 from .basis import Ablage, HttpSession, iso_z, monat_grenzen, pruefe, zeitfenster
@@ -45,8 +46,13 @@ def transaktionen(session: HttpSession, tok: str, start, ende) -> list[dict[str,
     return alle
 
 
+VORLAUF_TAGE = 45      # frühere Zahlungen, damit Erstattungen ihre Rechnung finden
+NACHLAUF_TAGE = 1      # Monat wird nach deutscher Zeit abgegrenzt, der Abruf nach UTC
+
+
 def abrufen(session: HttpSession, client_id: str, secret: str, monat: str, ablage: Ablage) -> int:
     start, ende = monat_grenzen(monat)
+    start, ende = start - timedelta(days=VORLAUF_TAGE), ende + timedelta(days=NACHLAUF_TAGE)
     daten = transaktionen(session, token(session, client_id, secret), start, ende)
     ablage.schreibe_json("transaktionen.json", daten, len(daten))
     ablage.abschliessen(quelle="PayPal Transaction Search API", felder="transaction_info",

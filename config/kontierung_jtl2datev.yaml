@@ -1814,3 +1814,12 @@ ebay_konten:
   bank: 1465
   debitor: 20400
   einbehalt: 1371
+# Debitor je JTL-Zahlungsart (kZahlungsart der Rechnung), aus der Tabelle Zahlungsart -> Debitor
+# in JTL2Fibu.xml. Zahlungsarten ohne Eintrag: Standard-Debitor. Beim Kunden hinterlegte
+# Debitorennummer (tKunde.nDebitorennr) hat Vorrang.
+debitor_je_zahlungsart:
+  6: 20300     # PayPal-Zahlungsarten laut JTL2Datev-Zuordnung (6, 13, 14, 18, 64)
+  13: 20300
+  14: 20300
+  18: 20300
+  64: 20300

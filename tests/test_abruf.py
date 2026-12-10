@@ -52,9 +52,10 @@ def test_paypal_seiten_und_nur_transaction_info(tmp_path):
     s = Attrappe([("oauth2/token", lambda kw: Antwort({"access_token": "t"})),
                   ("reporting/transactions", tx)])
     abl = Ablage(tmp_path, "paypal", "haupt", "2026-11")
-    assert paypal.abrufen(s, "id", "geheim", "2026-11", abl) == 2
+    # 45 Tage Vorlauf + November + 1 Tag Nachlauf = 76 Tage = 3 Fenster zu je 2 Seiten
+    assert paypal.abrufen(s, "id", "geheim", "2026-11", abl) == 6
     m = json.loads((abl.ordner / "manifest.json").read_text(encoding="utf-8"))
-    assert m["dateien"][0]["datensaetze"] == 2
+    assert m["dateien"][0]["datensaetze"] == 6
     assert "geheim" not in (abl.ordner / "manifest.json").read_text(encoding="utf-8")
 
 

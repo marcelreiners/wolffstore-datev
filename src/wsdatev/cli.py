@@ -35,9 +35,19 @@ def main(argv: list[str] | None = None) -> int:
     am.add_argument("--kontierung", type=Path, default=Path("config/kontierung_jtl2datev.yaml"))
     am.add_argument("--ziel", type=Path, default=None)
 
+    pp = sub.add_parser("export-paypal", help="PayPal-Transaktionen (API-Abruf) als EXTF-Stapel")
+    pp.add_argument("--monat", required=True, help="JJJJ-MM")
+    pp.add_argument("--transaktionen", type=Path, help="transaktionen.json (Standard: aus exports/rohdaten)")
+    pp.add_argument("--belege", type=Path, help="CSV der JTL-Belege (ohne: direkt aus JTL holen)")
+    pp.add_argument("--jtl-skript", type=Path, default=None, help="Pfad zu jtl_query.ps1")
+    pp.add_argument("--kontierung", type=Path, default=Path("config/kontierung_jtl2datev.yaml"))
+    pp.add_argument("--ziel", type=Path, default=None)
+
     args = p.parse_args(argv)
     if args.befehl == "export-amazon":
         return _export_amazon(args)
+    if args.befehl == "export-paypal":
+        return _export_paypal(args)
     if args.befehl == "abruf":
         return _abruf(args)
     if args.befehl == "compare":
@@ -114,5 +124,59 @@ def _export_amazon(args: argparse.Namespace) -> int:
     fehler = [b for b in befunde if b.art == "fehler"]
     print(f"{len(buchungen)} Buchungen -> {ziel}; {len(fehler)} Fehler, {len(befunde) - len(fehler)} Warnungen")
     for b in befunde[:50]:
+        print(f"  {b.art}: {b.text} ({b.betrag})")
+    return 1 if fehler else 0
+
+
+def _monat(monat: str):
+    from datetime import date, timedelta
+
+    j, m = (int(x) for x in monat.split("-"))
+    von = date(j, m, 1)
+    return j, m, von, date(j + (m == 12), m % 12 + 1, 1) - timedelta(days=1)
+
+
+def _schreibe(ziel: Path, kont: dict, j: int, m: int, von, bis, buchungen, name: str) -> None:
+    from datetime import date, datetime
+
+    from wsdatev.extf import Kopf, schreibe_buchungsstapel
+
+    d = kont.get("datev", {})
+    kopf = Kopf(berater_nr=int(d.get("berater_nr", 0)), mandant_nr=int(d.get("mandant_nr", 0)),
+                wj_beginn=date(j, 1, 1), sachkontenlaenge=int(d.get("sachkontenlaenge", 4)),
+                datum_von=von, datum_bis=bis, bezeichnung=f"{name} {j}/{m:02d}")
+    schreibe_buchungsstapel(ziel, kopf, buchungen, Path("config/extf_buchungsstapel_kopf.csv"),
+                            erstellt=datetime.now())
+
+
+def _export_paypal(args: argparse.Namespace) -> int:
+    import csv
+    import json
+    from datetime import timedelta
+
+    import yaml
+
+    from wsdatev import paypal_buchung as pb
+
+    j, m, von, bis = _monat(args.monat)
+    kont = yaml.safe_load(args.kontierung.read_text(encoding="utf-8"))
+    tx_pfad = args.transaktionen or Path("exports") / "rohdaten" / "paypal" / "haupt" / args.monat / "transaktionen.json"
+    transaktionen = json.loads(tx_pfad.read_text(encoding="utf-8"))
+    if not args.belege:
+        from wsdatev import jtl
+
+        sql = jtl.sql_vorlage("paypal_belege.sql", von=von - timedelta(days=75), bis=bis + timedelta(days=3))
+        args.belege = jtl.abfrage_csv(sql, Path("exports") / "rohdaten" / "paypal" / "jtl" / args.monat / "belege.csv",
+                                      args.jtl_skript or jtl.STANDARD_SKRIPT)
+    with args.belege.open(encoding="utf-8-sig", newline="") as fh:
+        belege = pb.lese_belege(csv.DictReader(fh, delimiter=";"))
+    za = {str(k): str(v) for k, v in (kont.get("debitor_je_zahlungsart") or {}).items()}
+    buchungen, befunde = pb.baue_buchungen(transaktionen, belege, kont["paypal"], za, von, bis)
+    ziel = args.ziel or Path("exports") / f"EXTF_PayPal_{args.monat}.csv"
+    _schreibe(ziel, kont, j, m, von, bis, buchungen, "PayPal")
+    fehler = [b for b in befunde if b.art == "fehler"]
+    print(f"{len(buchungen)} Buchungen -> {ziel}; {len(fehler)} Fehler, "
+          f"{sum(b.art == 'warnung' for b in befunde)} Warnungen")
+    for b in befunde[:60]:
         print(f"  {b.art}: {b.text} ({b.betrag})")
     return 1 if fehler else 0
