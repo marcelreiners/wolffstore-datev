@@ -29,7 +29,7 @@ from zoneinfo import ZoneInfo
 from wsdatev.extf import Buchung
 
 BERLIN = ZoneInfo("Europe/Berlin")
-ZEIT_TOLERANZ = timedelta(seconds=60)
+ZEIT_TOLERANZ = timedelta(seconds=120)
 
 # Spalten der JTL-Abfrage (sql/paypal_belege.sql)
 BELEG_SPALTEN = ["belegnr", "art", "rechnung", "betrag", "transaktion_id", "ext_auftrag", "zeit_utc",
@@ -171,13 +171,14 @@ class Zuordner:
             if k:
                 return self._nimm(k, betrag), "invoice_id"
         if zeit is not None:
-            k = [b for b in self.belege
-                 if b.art == art and b.belegnr not in self.vergeben and b.zeit_utc is not None
-                 and abs(b.betrag) == abs(betrag) and abs(b.zeit_utc - zeit) <= ZEIT_TOLERANZ]
-            if len(k) == 1:
-                self.vergeben.add(k[0].belegnr)
-                return k[0], "betrag_zeit"
-            if len(k) > 1:
+            k = sorted((abs(b.zeit_utc - zeit), b.belegnr, b) for b in self.belege
+                       if b.art == art and b.belegnr not in self.vergeben and b.zeit_utc is not None
+                       and abs(b.betrag) == abs(betrag) and abs(b.zeit_utc - zeit) <= ZEIT_TOLERANZ)
+            # nächstliegender Beleg; mehrdeutig nur bei gleichem Abstand
+            if len(k) == 1 or (k and k[0][0] != k[1][0]):
+                self.vergeben.add(k[0][1])
+                return k[0][2], "betrag_zeit"
+            if k:
                 return None, "mehrdeutig"
         return None, "keiner"
 
@@ -246,7 +247,9 @@ def baue_buchungen(
             buche(betrag, kont["bank"], tag, "", "PayPal Bank")
             continue
         if art == EINBEHALT:
-            buche(betrag, kont["einbehalt"], tag, "", "PayPal Einbehalt")
+            # Belegnummer der betroffenen Zahlung (wie JTL2Datev), sonst invoice_id
+            re = zuordner.zahlung_zu_rechnung.get(ti.get("paypal_reference_id") or "")
+            buche(betrag, kont["einbehalt"], tag, re.belegnr if re else invoice_id, "PayPal Einbehalt")
             continue
         if art == UMRECHNUNG or (art == ZAHLUNG and betrag < 0):
             buche(betrag, kont["kreditor"], tag, invoice_id, "PayPal Zahlung")

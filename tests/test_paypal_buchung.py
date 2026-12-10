@@ -84,3 +84,15 @@ def test_bank_einbehalt_ausgang_und_fremdwaehrung():
 def test_unbekannter_code_ist_fehler():
     _, f = lauf([tx("T9999", "1.00", "2026-10-03T09:00:00+0000")], [])
     assert [x.art for x in f if x.art == "fehler"] == ["fehler"]
+
+
+def test_einbehalt_traegt_belegnummer_der_zahlung_und_naechste_zeit_gewinnt():
+    b, _ = lauf([tx("T0006", "9.00", "2026-10-02T09:00:00+0000", tid="P1"),
+                 tx("T0006", "9.00", "2026-10-02T09:00:50+0000", tid="P2"),
+                 tx("T1110", "-9.00", "2026-10-03T09:00:00+0000", tid="H", ref="P2")],
+                [beleg("RE/10", betrag="9.00", zeit="2026-10-02 09:00:05"),
+                 beleg("RE/11", betrag="9.00", zeit="2026-10-02 09:00:45")])
+    z = zeilen(b)
+    assert ("2026-10-02", "20300", "S", "9.00", "RE/10") in z
+    assert ("2026-10-02", "20300", "S", "9.00", "RE/11") in z
+    assert ("2026-10-03", "1590", "H", "9.00", "RE/11") in z
