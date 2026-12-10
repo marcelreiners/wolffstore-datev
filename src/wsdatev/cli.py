@@ -28,8 +28,10 @@ def main(argv: list[str] | None = None) -> int:
 
     am = sub.add_parser("export-amazon", help="Amazon-Abrechnungen (CSV aus JTL) als EXTF-Stapel")
     am.add_argument("--monat", required=True, help="JJJJ-MM")
-    am.add_argument("--positionen", type=Path, required=True, help="CSV der Settlement-Positionen")
-    am.add_argument("--koepfe", type=Path, required=True, help="CSV der Settlement-Köpfe")
+    am.add_argument("--positionen", type=Path, help="CSV der Positionen (ohne: direkt aus JTL holen)")
+    am.add_argument("--koepfe", type=Path, help="CSV der Köpfe (ohne: direkt aus JTL holen)")
+    am.add_argument("--kusers", default="3,14", help="JTL-Amazon-Konten (kUser), Standard 3,14")
+    am.add_argument("--jtl-skript", type=Path, default=None, help="Pfad zu jtl_query.ps1")
     am.add_argument("--kontierung", type=Path, default=Path("config/kontierung_jtl2datev.yaml"))
     am.add_argument("--ziel", type=Path, default=None)
 
@@ -86,6 +88,19 @@ def _export_amazon(args: argparse.Namespace) -> int:
     von = date(j, m, 1)
     bis = date(j + (m == 12), m % 12 + 1, 1) - timedelta(days=1)
     kont = yaml.safe_load(args.kontierung.read_text(encoding="utf-8"))
+    if not (args.positionen and args.koepfe):
+        from wsdatev import jtl
+
+        kusers = [int(x) for x in args.kusers.split(",")]
+        vor = date(j - (m == 1), (m - 2) % 12 + 1, 1)
+        nach_ende = date(bis.year + (bis.month == 12), bis.month % 12 + 1, 1)
+        einz_bis = date(nach_ende.year + (nach_ende.month == 12), nach_ende.month % 12 + 1, 1)
+        werte = dict(kusers=kusers, von=von, bis=nach_ende, einz_von=vor, einz_bis=einz_bis)
+        cte = jtl.sql_vorlage("amazon_settlements.sql", **werte)
+        roh = Path("exports") / "rohdaten" / "amazon" / "jtl" / args.monat
+        skript = args.jtl_skript or jtl.STANDARD_SKRIPT
+        args.positionen = jtl.abfrage_csv(cte + jtl.sql_vorlage("amazon_pos.sql"), roh / "positionen.csv", skript)
+        args.koepfe = jtl.abfrage_csv(cte + jtl.sql_vorlage("amazon_koepfe.sql"), roh / "koepfe.csv", skript)
     pos = ab.lese_csv(args.positionen, ab.POS_SPALTEN)
     koepfe = ab.lese_csv(args.koepfe, ab.KOPF_SPALTEN)
     buchungen, befunde = ab.baue_buchungen(pos, koepfe, kont["amazon_marktplaetze"], von, bis)
