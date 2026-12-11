@@ -18,7 +18,8 @@ Plan und Hintergrund: Claude Doc „JTL2Datev ersetzen: Analyse und Vorschlag Ei
 | Mollie | Mollie API (`abruf mollie`, `export-mollie`) | fertig; 03/04/06/10 2026 abgeglichen (Rest: 1703-Cent-Beträge bis 04/2026) |
 | Shopify Payments | Shopify Admin API (`abruf shopify`, `export-shopify`) | gebaut; Zugang über Thomas (Connector-App darf nicht genutzt werden), kein Auto-Abruf |
 | eBay | Sell Finances API mit Signatur (`ebay-anmelden`, `ebay-signaturschluessel`, `abruf ebay`, `export-ebay`) | fertig; 01–10/2026 abgeglichen, 5902-Saldo centgenau |
-| Zalando, Stripe | – | 2026 keine Umsätze |
+| Zalando | `zalando_buchung` (nach Stapel 08/2025) | vorbereitet; seit 02/2026 nicht genutzt |
+| Stripe | – | 2026 kaum Umsätze (3 Zahlungen Shop 80) |
 | Billbee (wolffstore_gmbh) | Billbee-Rechnungen + DATEV-Export aus Billbee | später (eigenes Modul) |
 
 Offene Konten-/Zuordnungsfragen für den Steuerberater: `docs/offene-punkte-steuerberater.md`.

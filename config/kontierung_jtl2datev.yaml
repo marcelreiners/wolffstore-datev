@@ -1725,17 +1725,15 @@ kaufland:
   FEEADDSERVICES: '6770'
   SPONSEREDPROD: '3630'
   KSSFEE: '6770'
+# Zalando (alt: LEDGER 1876, FEECOMMON/FEEPAYMENT 5912, DEFDEBTOR 20550, TAXKEY 401). Aktuell nicht genutzt
+# (letzter Verkauf 02/2026), nur vorbereitet; alter Stapel nur 08/2025.
 zalando:
-- ID: 1
-  ISO: DE
-  PNAME: Zalando DE
-  LEDGER: '1876'
-  FEECOMMON: '5912'
-  DEFDEBTOR: '20550'
-  WITHTAXKEY: 1
-  TAXKEY: '401'
-  TAXFACT: null
-  FEEPAYMENT: '5912'
+  geldkonto: 1876
+  debitor: 20550
+  gebuehren: 5912
+  zahlungsgebuehren: 5912
+  gebuehren_bu: '401'
+  bank: 1465
 # Shopify (alt: LEDGER 1866, FEEORDER 5910, TAX 1590, DEFDEBTOR 20600, TAXKEY 94; nie exportiert).
 # 1866 ist in JTL2Datev auch Kaufland DE -> offener Punkt Steuerberater. bank = Geldtransit wie Mollie/eBay.
 shopify:
