@@ -76,35 +76,28 @@ def test_amazon_settlement_gzip(tmp_path):
     assert liste[2]["params"]["reportTypes"] == amazon.BERICHT
 
 
-def test_mollie_blaettert_bis_vor_den_zeitraum(tmp_path):
+def test_mollie_zahlungen_abrechnungen_ohne_kundendaten(tmp_path):
     from wsdatev.abruf import mollie
 
-    seiten = {
-        None: {"_embedded": {"balance_transactions": [
-            {"id": "a", "createdAt": "2026-12-01T10:00:00+00:00"},
-            {"id": "b", "createdAt": "2026-11-15T10:00:00+00:00"}]},
-            "_links": {"next": {"href": "https://api.mollie.com/v2/balances/primary/transactions?from=c"}}},
-        "from=c": {"_embedded": {"balance_transactions": [
-            {"id": "c", "createdAt": "2026-11-01T00:30:00+00:00"},
-            {"id": "d", "createdAt": "2026-10-20T10:00:00+00:00"}]},
-            "_links": {"next": {"href": "https://api.mollie.com/v2/x?from=e"}}},
-    }
-
-    def tx(kw):
-        assert kw["headers"]["Authorization"] == "Bearer live_x"
-        return Antwort(seiten[None])
-
     class S:
-        aufrufe = 0
-
         def get(self, url, **kw):
-            S.aufrufe += 1
             assert kw["headers"]["Authorization"] == "Bearer live_x"
-            return Antwort(seiten["from=c"] if "from=c" in url else seiten[None])
+            if "/payments" in url:
+                return Antwort({"_embedded": {"payments": [
+                    {"id": "tr_1", "createdAt": "2026-10-27T10:00:00+00:00", "paidAt": "2026-10-28T10:00:00+00:00",
+                     "amount": {"value": "5.00"}, "details": {"cardHolder": "X"}, "description": "geheim"},
+                    {"id": "tr_0", "createdAt": "2026-08-01T10:00:00+00:00", "paidAt": "2026-08-01T10:00:00+00:00"}]}})
+            if "/settlements" in url:
+                return Antwort({"_embedded": {"settlements": [
+                    {"id": "stl_1", "reference": "1.2610.01", "settledAt": "2026-10-14T05:00:00+00:00", "periods": {}},
+                    {"id": "stl_0", "reference": "1.2609.01", "settledAt": "2026-09-01T05:00:00+00:00"}]}})
+            return Antwort({"_embedded": {"balance_transactions": [{"id": "b", "createdAt": "2026-09-01T00:00:00+00:00"}]}})
 
-    abl = Ablage(tmp_path, "mollie", "haupt", "2026-11")
-    assert mollie.abrufen(S(), "live_x", "2026-11", abl) == 3   # a (Nachlauf 1 Tag), b, c
-    assert S.aufrufe == 2
+    abl = Ablage(tmp_path, "mollie", "haupt", "2026-10")
+    assert mollie.abrufen(S(), "live_x", "2026-10", abl) == 1
+    z = (abl.ordner / "zahlungen.json").read_text(encoding="utf-8")
+    assert "cardHolder" not in z and "geheim" not in z and "tr_1" in z
+    assert "stl_1" in (abl.ordner / "abrechnungen.json").read_text(encoding="utf-8")
 
 
 def test_kaufland_signatur_testvektor_form_und_ablauf(tmp_path):

@@ -1802,6 +1802,7 @@ mollie:
   chargeback: 1371
   einbehalt: 1371
   kredit_tilgung: 1703
+  gebuehren_bu: '94'
 ebay_konten:
 - nr: 1
   geldkonto: 1869
