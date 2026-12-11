@@ -25,6 +25,34 @@ VORLAUF_TAGE = 1
 NACHLAUF_TAGE = 1
 
 
+AUTH_URL = "https://auth.ebay.com/oauth2/authorize"
+ANMELDE_SCOPES = "https://api.ebay.com/oauth/api_scope " + SCOPE
+
+
+def anmelde_url(app_id: str, runame: str) -> str:
+    from urllib.parse import urlencode
+
+    return AUTH_URL + "?" + urlencode({"client_id": app_id, "response_type": "code", "redirect_uri": runame,
+                                       "scope": ANMELDE_SCOPES, "prompt": "login"})
+
+
+def code_aus_url(text: str) -> str:
+    """Den Autorisierungscode aus der kopierten Adresse (oder den Code selbst) holen."""
+    from urllib.parse import parse_qs, unquote, urlparse
+
+    text = text.strip()
+    if "code=" in text:
+        return parse_qs(urlparse(text).query).get("code", [""])[0]
+    return unquote(text)
+
+
+def refresh_token_holen(session: HttpSession, app_id: str, cert_id: str, runame: str, code: str) -> str:
+    r = pruefe(session.post(TOKEN_URL, auth=(app_id, cert_id),
+                            data={"grant_type": "authorization_code", "code": code, "redirect_uri": runame},
+                            timeout=60), "eBay-Anmeldung")
+    return r.json()["refresh_token"]
+
+
 def token(session: HttpSession, app_id: str, cert_id: str, refresh: str) -> str:
     r = pruefe(session.post(TOKEN_URL, auth=(app_id, cert_id),
                             data={"grant_type": "refresh_token", "refresh_token": refresh, "scope": SCOPE},

@@ -187,3 +187,13 @@ def test_ebay_token_paging_und_ohne_kaeufer(tmp_path):
     assert ebay.abrufen(S(), "app", "cert", "refresh", "2026-10", abl) == 2
     inhalt = (abl.ordner / "transaktionen.json").read_text(encoding="utf-8")
     assert "buyer" not in inhalt and "refresh" not in (abl.ordner / "manifest.json").read_text(encoding="utf-8")
+
+
+def test_ebay_anmeldung_url_und_code():
+    from wsdatev.abruf import ebay
+
+    u = ebay.anmelde_url("app-1", "Wolff-RU")
+    assert "client_id=app-1" in u and "redirect_uri=Wolff-RU" in u and "sell.finances" in u
+    assert ebay.code_aus_url("https://signin.ebay.de/ws/eBayISAPI.dll?ThirdPartyAuthSucessFailure&isAuthSuccessful=true"
+                             "&code=v%5E1.1%23abc&expires_in=299") == "v^1.1#abc"
+    assert ebay.code_aus_url("v%5E1.1%23xyz") == "v^1.1#xyz"

@@ -83,6 +83,11 @@ def main(argv: list[str] | None = None) -> int:
     mo2.add_argument("--kontierung", type=Path, default=Path("config/kontierung_jtl2datev.yaml"))
     mo2.add_argument("--ziel", type=Path, default=None)
 
+    ea = sub.add_parser("ebay-anmelden", help="eBay-Verkäuferkonto einmalig verbinden (legt wsdatev-ebay an)")
+    ea.add_argument("--runame", default=None, help="RuName aus developer.ebay.com (User Tokens)")
+    ea.add_argument("--konto", default="1")
+    ea.add_argument("--benutzer", default="wolffstore_gmbh")
+
     eb = sub.add_parser("export-ebay", help="eBay-Transaktionen und -Auszahlungen als EXTF-Stapel")
     eb.add_argument("--monat", required=True, help="JJJJ-MM")
     eb.add_argument("--konto", default="1", help="eBay-Konto (1 = wolffstore_gmbh)")
@@ -110,6 +115,8 @@ def main(argv: list[str] | None = None) -> int:
         return _monat_export(args)
     if args.befehl == "export-mollie":
         return _export_mollie(args)
+    if args.befehl == "ebay-anmelden":
+        return _ebay_anmelden(args)
     if args.befehl == "export-ebay":
         return _export_ebay(args)
     if args.befehl == "export-shopify":
@@ -413,6 +420,36 @@ def _monat_export(args: argparse.Namespace) -> int:
     (ordner / "protokoll.txt").write_text("\n".join(protokoll) + "\n", encoding="utf-8")
     print(f"Protokoll: {ordner / 'protokoll.txt'}")
     return gesamt
+
+
+def _ebay_anmelden(args: argparse.Namespace) -> int:
+    """Einmalig: Browser-Anmeldung als Verkäufer, Code gegen Refresh Token tauschen, im Tresor ablegen.
+    Das Token wird nie angezeigt."""
+    import webbrowser
+
+    import keyring
+    import requests
+
+    from wsdatev.abruf import ebay
+    from wsdatev.config import get_credential
+
+    app = get_credential("wsdatev-ebay-app")
+    runame = args.runame or input("RuName (developer.ebay.com > User Tokens, beginnt meist mit dem Firmennamen): ").strip()
+    url = ebay.anmelde_url(app.user, runame)
+    print("Im Browser als", args.benutzer, "anmelden und zustimmen. Falls sich kein Browser öffnet:\n", url)
+    webbrowser.open(url)
+    code = ebay.code_aus_url(input("Danach die komplette Adresse aus der Adresszeile hier einfügen: "))
+    if not code:
+        print("Kein Code in der Adresse gefunden.")
+        return 2
+    refresh = ebay.refresh_token_holen(requests.Session(), app.user, app.password, runame, code)
+    dienst = "wsdatev-ebay" if args.konto in ("1", "haupt") else f"wsdatev-ebay-{args.konto}"
+    alt = keyring.get_credential(dienst, None)
+    if alt is not None:
+        keyring.delete_password(dienst, alt.username)
+    keyring.set_password(dienst, args.benutzer, refresh)
+    print(f"Gespeichert unter {dienst} (Benutzer {args.benutzer}). Test: python -m wsdatev abruf ebay --monat JJJJ-MM")
+    return 0
 
 
 def _export_ebay(args: argparse.Namespace) -> int:
