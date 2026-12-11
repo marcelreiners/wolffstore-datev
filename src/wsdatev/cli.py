@@ -90,6 +90,11 @@ def main(argv: list[str] | None = None) -> int:
 
     sa = sub.add_parser("shopify-anmelden", help="eigene Shopify-Lese-App im Shop installieren (legt Zugang in den Tresor)")
     sa.add_argument("--shop", default=None)
+    sa.add_argument("--nur-link", action="store_true",
+                    help="nur den Installationslink erzeugen (state wird lokal gemerkt), z. B. für Thomas")
+    sa.add_argument("--rueckleitung-datei", type=Path, default=None,
+                    help="auf eine Datei mit der zurückgeleiteten Adresse warten, sie einlesen und danach löschen")
+    sa.add_argument("--warten", type=int, default=120, help="Minuten, die auf die Datei gewartet wird")
 
     tr = sub.add_parser("tresor-eintragen", help="Zugangsdaten sicher in den Windows-Tresor legen (verdeckte Eingabe)")
     tr.add_argument("name", help="z. B. wsdatev-billbee-key")
@@ -480,12 +485,32 @@ def _shopify_anmelden(args: argparse.Namespace) -> int:
 
     app = get_credential("wsdatev-shopify-lesen")
     shop = args.shop or (lade_kontierung(Path("config/kontierung_jtl2datev.yaml")).get("shopify") or {}).get("shop")
-    state = secrets.token_urlsafe(16)
-    url = shopify.anmelde_url(shop, app.user, state)
-    print("Im Browser im Shop anmelden und „Installieren“ klicken. Danach lädt eine Seite NICHT (localhost) –")
-    print("das ist richtig. Falls sich kein Browser öffnet, diese Adresse öffnen:\n", url)
-    webbrowser.open(url)
-    zurueck = input("Komplette Adresse aus der Adresszeile hier einfügen und Enter: ")
+    import time
+
+    state_datei = Path("exports") / "rohdaten" / "shopify" / "anmelde_state.txt"
+    if args.rueckleitung_datei:
+        state = state_datei.read_text(encoding="utf-8").strip()
+        ende = time.time() + args.warten * 60
+        while not args.rueckleitung_datei.exists():
+            if time.time() > ende:
+                print("Keine Rückleitung erhalten.")
+                return 2
+            time.sleep(5)
+        time.sleep(2)
+        zurueck = args.rueckleitung_datei.read_text(encoding="utf-8-sig").strip()
+        args.rueckleitung_datei.unlink()
+    else:
+        state = secrets.token_urlsafe(16)
+        url = shopify.anmelde_url(shop, app.user, state)
+        if args.nur_link:
+            state_datei.parent.mkdir(parents=True, exist_ok=True)
+            state_datei.write_text(state, encoding="utf-8")
+            print(url)
+            return 0
+        print("Im Browser im Shop anmelden und „Installieren“ klicken. Danach lädt eine Seite NICHT (localhost) –")
+        print("das ist richtig. Falls sich kein Browser öffnet, diese Adresse öffnen:\n", url)
+        webbrowser.open(url)
+        zurueck = input("Komplette Adresse aus der Adresszeile hier einfügen und Enter: ")
     code = shopify.pruefe_rueckleitung(zurueck, app.password, state, shop)
     antwort = shopify.code_tauschen(requests.Session(), shop, app.user, app.password, code)
     fehlend = set(shopify.SCOPES.split(",")) - set((antwort.get("scope") or "").split(","))
