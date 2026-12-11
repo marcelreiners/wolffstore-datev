@@ -7,7 +7,7 @@ JTL2Datev-Stapel „EBayPay_wolffstore_gmbh“ 10/2026:
   sonst die eBay-Bestellnummer; bei Erstattung die Gutschrift der Rechnung (gleicher Betrag, sonst die erste), bei
   stornierter Rechnung deren Storno-Gutschrift.
 - Gebühren ohne Bestellung (NON_SALE_CHARGE, SHIPPING_LABEL): je Tag verdichtet „Gebuehr kumuliert TT.MM.JJJJ“,
-  saldiert über alle feeTypes je (UTC-Tag, Pazifik-Tag), Offsite-Gebühren je Pazifik-Tag; außer der Monatsrechnung (transactionMemo INVOICE…): eigene Zeile.
+  saldiert über alle feeTypes je (UTC-Tag, Pazifik-Tag), Offsite-Gebühren je Pazifik-Tag; außer der Monatsrechnung (Memo INVOICE… oder Zeitraum): eigene Zeile.
 - ADJUSTMENT: Gebührenkonto ohne BU, „interner Transfer (Gebühren)“.
 - TRANSFER (Bankeinzug aufs Guthaben): Bankkonto, „Bankeinzug“, Belegfeld 1 = payoutId der Transaktion.
 - DISPUTE: Einbehaltkonto (1371) „Einbehalt“; CREDIT mit Referenz CASE_ID oder PAYMENTS_DISPUTE_ID:
@@ -48,6 +48,17 @@ def _w(b: Any) -> Decimal:
     if isinstance(b, dict):
         return Decimal(str(b.get("value") or "0"))
     return Decimal(str(b or "0"))
+
+
+def _monatsrechnung(t: dict[str, Any]) -> bool:
+    """eBay-Monatsrechnung: OTHER_FEES ohne Referenzen, Memo „INVOICE-…“ oder Zeitraum „JJJJ-MM-TT - JJJJ-MM-TT“."""
+    import re
+
+    memo = (t.get("transactionMemo") or "").strip()
+    if memo.upper().startswith("INVOICE"):
+        return True
+    return ((t.get("feeType") or "").upper() == "OTHER_FEES" and not t.get("references")
+            and re.fullmatch(r"\d{4}-\d{2}-\d{2}\s*-\s*\d{4}-\d{2}-\d{2}", memo) is not None)
 
 
 def _vorzeichen(t: dict[str, Any]) -> int:
@@ -134,7 +145,7 @@ def baue_buchungen(transaktionen: Iterable[dict[str, Any]], auszahlungen: Iterab
             buche(v * betrag, k["bank"], tag, str(t.get("payoutId") or ""), "Bankeinzug")
         elif typ == "ADJUSTMENT":
             buche(v * betrag, k["gebuehren"], tag, "", "interner Transfer (Gebühren)")
-        elif typ == "NON_SALE_CHARGE" and (t.get("transactionMemo") or "").upper().startswith("INVOICE"):
+        elif typ == "NON_SALE_CHARGE" and _monatsrechnung(t):
             buche(v * betrag, k["gebuehren"], tag, "", t.get("transactionMemo") or "eBay Rechnung", gebuehren_bu)
         elif typ in ("NON_SALE_CHARGE", "SHIPPING_LABEL"):
             # JTL2Datev saldiert Gebühren ohne Bestellung je (UTC-Tag, Pazifik-Tag); „Promoted Offsite fee“

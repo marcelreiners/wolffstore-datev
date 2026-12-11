@@ -91,3 +91,13 @@ def test_stornierte_rechnung_und_gebuehren_gruppen():
                  (10, "20400", "S", "10.00", "RE/8"), (10, "5902", "H", "1.00", "RE/8"),
                  (12, "20400", "H", "10.00", "SR9"), (12, "5902", "S", "1.00", "SR9"),
                  (14, "5902", "H", "2.50", ""), (14, "5902", "H", "3.00", "")]
+
+
+def test_monatsrechnung_mit_zeitraum_als_memo():
+    tx = [_t(1, "NON_SALE_CHARGE", "DEBIT", "356.94", "2026-02-01T12:00:00.000Z", feeType="OTHER_FEES",
+             transactionMemo="2026-01-31 - 2026-02-27"),
+          _t(2, "NON_SALE_CHARGE", "DEBIT", "11.37", "2026-02-01T13:00:00.000Z", feeType="OTHER_FEES",
+             transactionMemo="Promoted Offsite fee", references=[{"referenceId": "1", "referenceType": "ITEM_ID"}])]
+    b, _ = eb.baue_buchungen(tx, [], [], KONTEN, date(2026, 2, 1), date(2026, 2, 28))
+    assert [(str(x.umsatz), x.buchungstext) for x in b] == [("356.94", "2026-01-31 - 2026-02-27"),
+                                                            ("11.37", "Gebuehr kumuliert 01.02.2026")]
