@@ -46,7 +46,7 @@ label.f{display:inline-block;width:240px;color:#5b6478}
 def seite(titel: str, aktiv: str, inhalt: str, meldung: str = "") -> bytes:
     nav = "".join(f'<a href="/{k}" class="{"on" if k == aktiv else ""}">{n}</a>' for k, n in
                   [("zahlungsarten", "Zahlungsarten → Debitor"), ("erloese", "Erlöskonten"),
-                   ("anbieter", "Konten der Anbieter"), ("export", "Export")])
+                   ("anbieter", "Konten der Anbieter"), ("zugaenge", "Zugänge"), ("export", "Export")])
     m = f'<div class="ok">{e(meldung)}</div>' if meldung else ""
     return (f"<!doctype html><html lang=de><meta charset=utf-8><title>{e(titel)} – wsdatev</title>"
             f"<style>{CSS}</style><header><b>wsdatev</b>{nav}</header><main>{m}{inhalt}</main></html>").encode()
@@ -156,7 +156,7 @@ def anbieter_html(k: dict[str, Any]) -> str:
 def export_html(ausgabe: str = "") -> str:
     aus = f"<h1 style='margin-top:20px'>Ergebnis</h1><pre>{e(ausgabe)}</pre>" if ausgabe else ""
     return f"""<h1>Export</h1><p class=hint>Teil 1 nach dem 20.: Verkaufsbelege 01.–20. Teil 2 nach Monatsende:
-Verkaufsbelege 21.–Ende, Amazon, PayPal (holt die Daten bei PayPal), OTTO (Kontoauszug angeben).
+Verkaufsbelege 21.–Ende, Amazon, PayPal, Mollie, eBay (Daten werden automatisch geholt), OTTO (Kontoauszug angeben).
 Die Dateien landen in exports\\JJJJ-MM.</p>
 <form method=post><fieldset><label class=f>Monat (JJJJ-MM)</label><input type=text name=monat required pattern="\\d{{4}}-\\d{{2}}"><br>
 <label class=f>Teil</label><select name=teil><option value=1>Teil 1 (01.–20.)</option><option value=2>Teil 2 (21.–Ende + Zahlungen)</option><option value=0>ganzer Monat</option></select><br>
@@ -173,8 +173,22 @@ def _zahl(s: str) -> Any:
     return int(s) if s.isdigit() else s
 
 
+def _holen(name: str) -> Any:
+    from wsdatev.config import get_credential
+
+    return get_credential(name)
+
+
+def _speichere(name: str, user: str, geheim: str) -> int:
+    from wsdatev.config import speichere_credential
+
+    return speichere_credential(name, user, geheim)
+
+
 class Handler(BaseHTTPRequestHandler):
     kontierung = BASIS
+    holen = staticmethod(_holen)
+    speichere = staticmethod(_speichere)
 
     def log_message(self, *a: Any) -> None:  # leise
         pass
@@ -205,6 +219,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._antwort(seite("Anbieter", "anbieter", anbieter_html(k), m))
         if pfad == "/export":
             return self._antwort(seite("Export", "export", export_html()))
+        if pfad == "/zugaenge":
+            return self._antwort(seite("Zugänge", "zugaenge", self._zugaenge_html()))
         self._antwort(b"nicht gefunden", 404)
 
     def do_POST(self) -> None:
@@ -252,6 +268,8 @@ class Handler(BaseHTTPRequestHandler):
                             neu[s] = _zahl(f[f"{a}__{s}"])
                     speichere_aenderung(a, neu, ziel)
             return self._weiter("/anbieter?ok")
+        if self.path.startswith("/zugaenge/"):
+            return self._zugaenge_post(f, k)
         if self.path == "/export":
             befehl = [sys.executable, "-m", "wsdatev", "monat", "--monat", f.get("monat", ""), "--teil", f.get("teil", "1")]
             if f.get("otto", "").strip():
@@ -263,10 +281,72 @@ class Handler(BaseHTTPRequestHandler):
         self._antwort(b"nicht gefunden", 404)
 
 
+def _shop(k: dict[str, Any]) -> str:
+    return str((k.get("shopify") or {}).get("shop") or "")
+
+
+def _zugaenge_html(self: Handler, link: str = "") -> str:
+    from wsdatev import ui_zugaenge as z
+
+    return z.html_seite(self.holen, link, _shop(self._k()))
+
+
+def _zugaenge_post(self: Handler, f: dict[str, str], k: dict[str, Any]) -> None:
+    import requests
+
+    from wsdatev import ui_zugaenge as z
+
+    link, meldung = "", ""
+    try:
+        if self.path == "/zugaenge/speichern":
+            meldung = z.speichern(f, self.speichere)
+        elif self.path == "/zugaenge/ebay-link":
+            link, meldung = z.ebay_link(f.get("runame", ""), self.holen), "Link öffnen, als wolffstore_gmbh anmelden, zustimmen, dann die Adresse unten einfügen."
+        elif self.path == "/zugaenge/ebay-code":
+            meldung = z.ebay_verbinden(f.get("url", ""), self.holen, self.speichere, requests.Session())
+        elif self.path == "/zugaenge/ebay-signatur":
+            meldung = z.ebay_signatur(self.holen, self.speichere, requests.Session())
+        elif self.path == "/zugaenge/shopify-link":
+            link, meldung = z.shopify_link(_shop(k), self.holen), "Diesen Link Thomas schicken. Seine zurückgeschickte Adresse unten einfügen (gilt nur kurz)."
+        elif self.path == "/zugaenge/shopify-code":
+            meldung = z.shopify_verbinden(f.get("url", ""), _shop(k), self.holen, self.speichere, requests.Session())
+        else:
+            return self._antwort(b"nicht gefunden", 404)
+    except LookupError as ex:
+        meldung = f"Zugang fehlt: {ex}"
+    except Exception as ex:  # noqa: BLE001 – Fehler in der Oberfläche zeigen
+        meldung = f"Fehler: {type(ex).__name__}: {str(ex)[:300]}"
+    self._antwort(seite("Zugänge", "zugaenge", _zugaenge_html(self, link), meldung))
+
+
+Handler._zugaenge_html = _zugaenge_html  # type: ignore[attr-defined]
+Handler._zugaenge_post = _zugaenge_post  # type: ignore[attr-defined]
+
+
 def starten(port: int = 8765, kontierung: Path = BASIS, oeffnen: bool = True) -> None:
     Handler.kontierung = kontierung
-    srv = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    import socket
+
     url = f"http://127.0.0.1:{port}/"
+
+    class Server(ThreadingHTTPServer):
+        allow_reuse_address = False  # Windows erlaubt sonst doppeltes Binden
+
+    try:
+        with socket.create_connection(("127.0.0.1", port), timeout=0.5):
+            laeuft = True
+    except OSError:
+        laeuft = False
+    try:
+        if laeuft:
+            raise OSError("läuft schon")
+        srv = Server(("127.0.0.1", port), Handler)
+    except OSError:  # läuft schon -> nur den Browser öffnen
+        if oeffnen:
+            import webbrowser
+
+            webbrowser.open(url)
+        return
     print(f"Einstellungen: {url}  (beenden mit Strg+C)")
     if oeffnen:
         import webbrowser

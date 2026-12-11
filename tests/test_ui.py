@@ -65,3 +65,25 @@ def test_erloese_und_anbieter(tmp_path, monkeypatch):
         assert "Export starten" in urllib.request.urlopen(url + "/export").read().decode()
     finally:
         srv.shutdown()
+
+
+def test_zugaenge_speichern_ohne_anzeige(tmp_path, monkeypatch):
+    gespeichert = {}
+
+    def holen(n):
+        if n not in gespeichert:
+            raise LookupError(n)
+        return gespeichert[n]
+
+    monkeypatch.setattr(ui.Handler, "holen", staticmethod(holen))
+    monkeypatch.setattr(ui.Handler, "speichere", staticmethod(lambda n, u, g: gespeichert.__setitem__(n, (u, g)) or 1))
+    srv, basis = _server(tmp_path, monkeypatch)
+    try:
+        s = urllib.request.urlopen(basis + "/zugaenge").read().decode()
+        assert "wsdatev-billbee-key" in s and "fehlt" in s
+        s = _post(basis + "/zugaenge/speichern", {"name": "wsdatev-billbee-key", "benutzer": "", "geheim": "GEHEIM123"})
+        assert "gespeichert" in s and "GEHEIM123" not in s and gespeichert["wsdatev-billbee-key"][1] == "GEHEIM123"
+        s = _post(basis + "/zugaenge/speichern", {"name": "fremd", "geheim": "x"})
+        assert "Unbekannter Eintrag" in s
+    finally:
+        srv.shutdown()
