@@ -1798,6 +1798,12 @@ mollie:
   einbehalt: 1371
   kredit_tilgung: 1703
   gebuehren_bu: '94'
+# Billbee (Amazon-Konto wolffstore_gmbh), wie bisheriger Billbee-DATEV-Export
+billbee:
+  debitor: 22022
+  erloese: 4400
+  erloese_drittland: 4120
+  versandland: DE
 ebay_konten:
 - nr: 1
   geldkonto: 1869

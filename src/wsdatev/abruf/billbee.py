@@ -20,7 +20,8 @@ API = "https://app.billbee.io/api/v1"
 SEITE = 250
 FELDER = ("InvoiceNumberPrefix", "InvoiceNumber", "InvoiceNumberPostfix", "InvoiceDate", "TotalGross", "TotalNet",
           "Currency", "OrderNumber", "ShopName", "ShippingCountry", "VatMode", "PayDate", "IsCancelation",
-          "CancelationOfInvoiceNumber", "Type")
+          "CancelationOfInvoiceNumber", "Type", "OrderDate", "ShippedAt", "ShipDate",
+          "DeliveryDate", "ServiceDate")
 POS_FELDER = ("TotalGross", "TotalNet", "TotalVat", "VatRate", "Quantity")
 
 

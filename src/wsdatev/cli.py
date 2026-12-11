@@ -29,7 +29,7 @@ def main(argv: list[str] | None = None) -> int:
     e.add_argument("--ziel", type=Path, default=None)
 
     a = sub.add_parser("abruf", help="Rohdaten eines Anbieters für einen Monat lokal abholen")
-    a.add_argument("anbieter", choices=["paypal", "amazon", "mollie", "kaufland", "shopify", "ebay"])
+    a.add_argument("anbieter", choices=["paypal", "amazon", "mollie", "kaufland", "shopify", "ebay", "billbee"])
     a.add_argument("--monat", required=True, help="JJJJ-MM")
     a.add_argument("--konto", default="1", help="Amazon: Kontokennung (1-4)")
     a.add_argument("--ziel", type=Path, default=Path("exports"))
@@ -88,6 +88,15 @@ def main(argv: list[str] | None = None) -> int:
     ea.add_argument("--konto", default="1")
     ea.add_argument("--benutzer", default="wolffstore_gmbh")
 
+    tr = sub.add_parser("tresor-eintragen", help="Zugangsdaten sicher in den Windows-Tresor legen (verdeckte Eingabe)")
+    tr.add_argument("name", help="z. B. wsdatev-billbee-key")
+    tr.add_argument("--benutzer", default=None)
+
+    bbp = sub.add_parser("export-billbee", help="Billbee-Rechnungen/Gutschriften (wolffstore_gmbh) als EXTF-Stapel")
+    bbp.add_argument("--monat", required=True, help="JJJJ-MM")
+    bbp.add_argument("--kontierung", type=Path, default=Path("config/kontierung_jtl2datev.yaml"))
+    bbp.add_argument("--ziel", type=Path, default=None)
+
     es = sub.add_parser("ebay-signaturschluessel",
                         help="eBay-Signaturschlüssel einmalig erzeugen (legt wsdatev-ebay-signatur an)")
     es.add_argument("--neu", action="store_true", help="auch erzeugen, wenn schon einer im Tresor liegt")
@@ -123,6 +132,10 @@ def main(argv: list[str] | None = None) -> int:
         return _monat_export(args)
     if args.befehl == "export-mollie":
         return _export_mollie(args)
+    if args.befehl == "tresor-eintragen":
+        return _tresor_eintragen(args)
+    if args.befehl == "export-billbee":
+        return _export_billbee(args)
     if args.befehl == "ebay-signaturschluessel":
         return _ebay_signaturschluessel(args)
     if args.befehl == "ebay-anmelden":
@@ -161,6 +174,15 @@ def _abruf(args: argparse.Namespace) -> int:
         abl = Ablage(args.ziel, "paypal", "haupt", args.monat)
         n = paypal.abrufen(s, c.user, c.password, args.monat, abl)
         print(f"PayPal {args.monat}: {n} Transaktionen -> {abl.ordner}")
+        return 0
+    if args.anbieter == "billbee":
+        from wsdatev.abruf import billbee
+
+        key = get_credential("wsdatev-billbee-key")
+        nutzer = get_credential("wsdatev-billbee")
+        abl = Ablage(args.ziel, "billbee", "haupt", args.monat)
+        n = billbee.abrufen(s, key.password, nutzer.user, nutzer.password, args.monat, abl)
+        print(f"Billbee {args.monat}: {n} Belege -> {abl.ordner}")
         return 0
     if args.anbieter == "ebay":
         from wsdatev.abruf import ebay
@@ -436,6 +458,40 @@ def _monat_export(args: argparse.Namespace) -> int:
     (ordner / "protokoll.txt").write_text("\n".join(protokoll) + "\n", encoding="utf-8")
     print(f"Protokoll: {ordner / 'protokoll.txt'}")
     return gesamt
+
+
+def _tresor_eintragen(args: argparse.Namespace) -> int:
+    import getpass
+
+    from wsdatev.config import get_credential, speichere_credential
+
+    benutzer = args.benutzer or input("Benutzername (leer lassen, wenn keiner): ").strip() or args.name
+    geheim = getpass.getpass("Geheimnis einfügen (Eingabe bleibt unsichtbar) und Enter drücken: ").strip()
+    if not geheim:
+        print("Nichts eingegeben, nichts gespeichert.")
+        return 2
+    n = speichere_credential(args.name, benutzer, geheim)
+    ok = get_credential(args.name).password == geheim
+    print(f"Gespeichert unter {args.name} ({n} Eintrag/Einträge), Prüfung: {'OK' if ok else 'FEHLER'}")
+    return 0 if ok else 1
+
+
+def _export_billbee(args: argparse.Namespace) -> int:
+    import json
+
+    from wsdatev import billbee_buchung as bb
+
+    j, m, von, bis = _monat(args.monat)
+    kont = lade_kontierung(args.kontierung)
+    roh = Path("exports") / "rohdaten" / "billbee" / "haupt" / args.monat
+    rechnungen = json.loads((roh / "rechnungen.json").read_text(encoding="utf-8"))
+    buchungen, hinweise = bb.baue_buchungen(rechnungen, kont["billbee"], von, bis)
+    ziel = args.ziel or Path("exports") / f"EXTF_Billbee_{args.monat}.csv"
+    _schreibe(ziel, kont, j, m, von, bis, buchungen, "Billbee")
+    print(f"{len(buchungen)} Buchungen -> {ziel}; {len(hinweise)} Hinweise")
+    for h in hinweise[:30]:
+        print("  " + h)
+    return 0
 
 
 def _ebay_signaturschluessel(args: argparse.Namespace) -> int:
