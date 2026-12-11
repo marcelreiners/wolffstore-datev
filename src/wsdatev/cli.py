@@ -427,11 +427,10 @@ def _ebay_anmelden(args: argparse.Namespace) -> int:
     Das Token wird nie angezeigt."""
     import webbrowser
 
-    import keyring
     import requests
 
     from wsdatev.abruf import ebay
-    from wsdatev.config import get_credential
+    from wsdatev.config import get_credential, speichere_credential
 
     app = get_credential("wsdatev-ebay-app")
     runame = args.runame or input("RuName (developer.ebay.com > User Tokens, beginnt meist mit dem Firmennamen): ").strip()
@@ -444,11 +443,10 @@ def _ebay_anmelden(args: argparse.Namespace) -> int:
         return 2
     refresh = ebay.refresh_token_holen(requests.Session(), app.user, app.password, runame, code)
     dienst = "wsdatev-ebay" if args.konto in ("1", "haupt") else f"wsdatev-ebay-{args.konto}"
-    alt = keyring.get_credential(dienst, None)
-    if alt is not None:
-        keyring.delete_password(dienst, alt.username)
-    keyring.set_password(dienst, args.benutzer, refresh)
-    print(f"Gespeichert unter {dienst} (Benutzer {args.benutzer}). Test: python -m wsdatev abruf ebay --monat JJJJ-MM")
+    n = speichere_credential(dienst, args.benutzer, refresh)
+    zurueck = get_credential(dienst).password == refresh
+    print(f"Gespeichert unter {dienst} (Benutzer {args.benutzer}, {n} Eintrag/Einträge), Prüfung: "
+          f"{'OK' if zurueck else 'FEHLER'}. Test: python -m wsdatev abruf ebay --monat JJJJ-MM")
     return 0
 
 
