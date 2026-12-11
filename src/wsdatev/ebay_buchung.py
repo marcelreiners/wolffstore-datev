@@ -1,14 +1,16 @@
 """eBay (Sell Finances API) als Buchungen über das eBay-Geldkonto (1869), nachgebaut nach dem
 JTL2Datev-Stapel „EBayPay_wolffstore_gmbh“ 10/2026:
-- SALE: Bruttobetrag -> Debitor S; Gebühren der Bestellung eigene Zeile Gebührenkonto H, BU 9.
-- REFUND (und DISPUTE): Betrag -> Debitor H; zurückerstattete Gebühren Gebührenkonto S, BU 9.
-- Belegfeld 1: JTL-Rechnung zur eBay-Bestellnummer (bei Erstattung: Gutschrift gleichen Betrags, sonst die
-  Rechnung), sonst die eBay-Bestellnummer. Zahlungs- und Gebührenzeile tragen denselben Beleg.
-- Gebühren ohne Bestellung (NON_SALE_CHARGE, SHIPPING_LABEL …): je Tag verdichtet „Gebuehr kumuliert TT.MM.JJJJ“.
-- TRANSFER: Gebührenkonto ohne BU, „interner Transfer (Gebühren)“.
+- SALE: Bruttobetrag (totalFeeBasisAmount) -> Debitor S; Gebühren eigene Zeile Gebührenkonto H, BU 9.
+- REFUND (und DISPUTE): Brutto -> Debitor H; zurückerstattete Gebühren Gebührenkonto S, BU 9.
+- CREDIT (Storno einer Erstattung): Brutto -> Debitor S, Gebühr ebenfalls S (so JTL2Datev).
+- Belegfeld 1: JTL-Rechnung zur eBay-Bestellnummer, ohne Rechnung die JTL-Auftragsnummer, sonst die
+  eBay-Bestellnummer; bei Erstattung die Gutschrift der Rechnung (gleicher Betrag, sonst die erste).
+- Gebühren ohne Bestellung (NON_SALE_CHARGE, SHIPPING_LABEL): je Tag verdichtet „Gebuehr kumuliert TT.MM.JJJJ“,
+  außer OTHER_FEES (Monatsrechnung): eigene Zeile, Text = transactionMemo.
+- TRANSFER/ADJUSTMENT: Gebührenkonto ohne BU, „interner Transfer (Gebühren)“.
 - Auszahlung (payouts): Bankkonto H, Belegfeld 1 = Payout-ID, „Auszahlung“.
-Datum: transactionDate bzw. payoutDate in deutscher Zeit. Erste Fassung ohne Live-Daten: wird beim Abgleich
-gegen den alten Stapel nachgeschärft.
+Datum: transactionDate in US-Pazifikzeit (wie JTL2Datev, auch für die Monatszugehörigkeit), payoutDate in
+deutscher Zeit. Abgeglichen mit 10/2026.
 """
 
 from __future__ import annotations
@@ -23,7 +25,8 @@ from zoneinfo import ZoneInfo
 from wsdatev.extf import Buchung
 
 BERLIN = ZoneInfo("Europe/Berlin")
-KUNDE = {"SALE", "REFUND", "DISPUTE"}
+PAZIFIK = ZoneInfo("America/Los_Angeles")  # JTL2Datev rechnet eBay-Transaktionen in US-Pazifikzeit
+KUNDE = {"SALE", "REFUND", "DISPUTE", "CREDIT"}
 
 
 @dataclass
@@ -33,8 +36,8 @@ class Befund:
     betrag: Decimal = Decimal(0)
 
 
-def _tag(s: str) -> date:
-    return datetime.fromisoformat(s.replace("Z", "+00:00")).astimezone(BERLIN).date()
+def _tag(s: str, zone: ZoneInfo = BERLIN) -> date:
+    return datetime.fromisoformat(s.replace("Z", "+00:00")).astimezone(zone).date()
 
 
 def _w(b: Any) -> Decimal:
@@ -58,7 +61,9 @@ def baue_buchungen(transaktionen: Iterable[dict[str, Any]], auszahlungen: Iterab
         if b.get("art") == "GS":
             gs_je_rechnung[b.get("rechnung", "")].append(b)
         elif b.get("ext_auftrag"):
-            re_je_auftrag.setdefault(b["ext_auftrag"].strip(), b)
+            alt = re_je_auftrag.get(b["ext_auftrag"].strip())
+            if alt is None or (alt.get("art") == "AU" and b.get("art") == "RE"):
+                re_je_auftrag[b["ext_auftrag"].strip()] = b
     buchungen: list[Buchung] = []
     befunde: list[Befund] = []
 
@@ -72,7 +77,7 @@ def baue_buchungen(transaktionen: Iterable[dict[str, Any]], auszahlungen: Iterab
     for t in sorted(transaktionen, key=lambda x: (x.get("transactionDate") or "", x.get("transactionId") or "")):
         if not t.get("transactionDate"):
             continue
-        tag = _tag(t["transactionDate"])
+        tag = _tag(t["transactionDate"], PAZIFIK)
         if not (von <= tag <= bis):
             continue
         betrag = _w(t.get("amount"))
@@ -85,26 +90,32 @@ def baue_buchungen(transaktionen: Iterable[dict[str, Any]], auszahlungen: Iterab
         if typ in KUNDE:
             auftrag = (t.get("orderId") or "").strip()
             re = re_je_auftrag.get(auftrag)
-            brutto = _w(t.get("totalFeeBasisAmount")) or (betrag + gebuehr if v > 0 else betrag)
+            brutto = _w(t.get("totalFeeBasisAmount")) or (betrag + gebuehr if v > 0 else betrag - gebuehr)
             if re is None:
                 beleg = auftrag or t.get("transactionId", "")
-            elif v < 0:
+            elif typ in ("REFUND", "DISPUTE") and re.get("rechnung"):
                 offen = gs_je_rechnung.get(re.get("rechnung", ""), [])
-                g = next((x for x in offen if abs(_w(x.get("betrag"))) == betrag), None)
+                g = next((x for x in offen if abs(_w(x.get("betrag"))) == brutto), offen[0] if offen else None)
                 if g is not None:
                     offen.remove(g)
                 beleg = (g or re).get("belegnr", "")
             else:
                 beleg = re.get("belegnr", "")
-            if v > 0:
+            if typ == "SALE":
                 buche(brutto, k["debitor"], tag, beleg, f"{auftrag} eBay")
                 buche(-gebuehr, k["gebuehren"], tag, beleg, f"{auftrag} eBay Gebühr", gebuehren_bu)
+            elif typ == "CREDIT":
+                # wie JTL2Datev: Storno einer Erstattung -> Debitor S brutto und Gebühr ebenfalls S
+                buche(brutto, k["debitor"], tag, beleg, f"{auftrag} eBay Gutschrift")
+                buche(gebuehr, k["gebuehren"], tag, beleg, f"{auftrag} eBay Gebühr", gebuehren_bu)
             else:
-                buche(-betrag, k["debitor"], tag, beleg, f"{auftrag} eBay Erstattung")
+                buche(-brutto, k["debitor"], tag, beleg, f"{auftrag} eBay Erstattung")
                 buche(gebuehr, k["gebuehren"], tag, beleg, f"{auftrag} eBay Gebührenerstattung", gebuehren_bu)
-        elif typ == "TRANSFER":
+        elif typ in ("TRANSFER", "ADJUSTMENT"):
             buche(v * betrag, k["gebuehren"], tag, "", "interner Transfer (Gebühren)")
-        elif typ in ("NON_SALE_CHARGE", "SHIPPING_LABEL", "ADJUSTMENT", "CREDIT"):
+        elif typ == "NON_SALE_CHARGE" and (t.get("feeType") or "").upper() == "OTHER_FEES":
+            buche(v * betrag, k["gebuehren"], tag, "", t.get("transactionMemo") or "eBay Rechnung", gebuehren_bu)
+        elif typ in ("NON_SALE_CHARGE", "SHIPPING_LABEL"):
             kumuliert[tag] += v * betrag
         elif typ in ("WITHDRAWAL", "PAYOUT"):
             continue  # kommt über die Auszahlungsliste

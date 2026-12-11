@@ -23,3 +23,5 @@ werden am Ende gesammelt mit dem Steuerberater besprochen (Vorgabe Marcel, 10.12
 | 16 | PayPal | Rund 13 Zahlungen/Monat mit anderer Belegnummer als JTL2Datev (JTL2Datev gleicht vermutlich Zahler-E-Mail ab; bewusst nicht nachgebaut, Marcel 10.12.) | Summen je Konto gleich |
 | 17 | Zahlungsarten | GEKLÄRT (Marcel 11.12.): DocMorris, Shopapotheke, TikTok Shop bleiben ohne eigenen Debitor; ebenso „Verrechnung gegen Gutschrift“, „Go Cardless Gebühren“ | Debitor 20000 |
 | 18 | Mollie | „Invoice Compensation“ (Cent-Beträge je Abrechnung) buchte JTL2Datev bis 04/2026 auf 1703 (03/2026 mit BU 94, 04/2026 ohne), seit 05/2026 auf 5912 BU 94 | 5912 BU 94 |
+| 19 | eBay | Storno einer Erstattung (eBay-Typ CREDIT, 6× in 10/2026): JTL2Datev bucht Debitor S brutto UND die Gebühr ebenfalls S (5902 BU 9); das Geldkonto 1869 erhält dadurch mehr als eBay tatsächlich gutschreibt (z. B. 62,50 statt 55,48) | wie bisher nachgebaut |
+| 20 | eBay | JTL2Datev bestimmt Datum und Monat der eBay-Transaktionen in US-Pazifikzeit (Transaktionen in den ersten Stunden des 1. landen im Vormonat) | wie bisher nachgebaut |
