@@ -148,18 +148,22 @@ def test_shopify_link_header_und_zeitraum(tmp_path):
 
         def get(self, url, **kw):
             assert kw["headers"]["X-Shopify-Access-Token"] == "tok"
+            if url.endswith("/orders.json"):
+                assert kw["params"]["ids"] == "77" and kw["params"]["fields"] == "id,name"
+                return Antwort({"orders": [{"id": 77, "name": "#SW1002"}]})
             if "page_info=2" in url:
                 a = Antwort({"transactions": [{"id": 3, "processed_at": "2026-10-01T05:00:00Z"},
                                               {"id": 4, "processed_at": "2026-09-01T05:00:00Z"}]})
                 a.headers = {}
                 return a
             a = Antwort({"transactions": [{"id": 1, "processed_at": "2026-11-20T05:00:00Z"},
-                                          {"id": 2, "processed_at": "2026-10-20T05:00:00Z"}]})
+                                          {"id": 2, "processed_at": "2026-10-20T05:00:00Z", "source_order_id": 77}]})
             a.headers = {"Link": '<https://s.myshopify.com/x?page_info=2>; rel="next"'}
             return a
 
     abl = Ablage(tmp_path, "shopify", "haupt", "2026-10")
     assert shopify.abrufen(S(), "s.myshopify.com", "cid", "geheim", "2026-10", abl) == 2
+    assert "SW1002" in (abl.ordner / "bestellungen.json").read_text(encoding="utf-8")
 
 
 def test_ebay_token_paging_und_ohne_kaeufer(tmp_path):

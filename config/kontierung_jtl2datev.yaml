@@ -1736,19 +1736,16 @@ zalando:
   TAXKEY: '401'
   TAXFACT: null
   FEEPAYMENT: '5912'
+# Shopify (alt: LEDGER 1866, FEEORDER 5910, TAX 1590, DEFDEBTOR 20600, TAXKEY 94; nie exportiert).
+# 1866 ist in JTL2Datev auch Kaufland DE -> offener Punkt Steuerberater. bank = Geldtransit wie Mollie/eBay.
 shopify:
-- ID: 1
-  PNAME: Shopify
-  LEDGER: '1866'
-  FEEORDER: '5910'
-  TAX: '1590'
-  DEFDEBTOR: '20600'
-  WITHTAXKEY: 1
-  TAXKEY: '94'
-  TAXFACT: '7'
-  BMDFEETAX: 0.0
-  BMDWITHTAX: 0
-  WITHHOLD: '0'
+  shop: zg8dda-te.myshopify.com  # Smartwash (JTL-Shop 85)
+  geldkonto: 1866
+  gebuehren: 5910
+  gebuehren_bu: '94'
+  debitor: 20600
+  bank: 1465
+  korrektur: 1590
 stripe:
 - ID: 1
   PNAME: Stripe

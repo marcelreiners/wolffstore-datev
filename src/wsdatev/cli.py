@@ -83,6 +83,13 @@ def main(argv: list[str] | None = None) -> int:
     mo2.add_argument("--kontierung", type=Path, default=Path("config/kontierung_jtl2datev.yaml"))
     mo2.add_argument("--ziel", type=Path, default=None)
 
+    sh = sub.add_parser("export-shopify", help="Shopify-Payments-Transaktionen als EXTF-Stapel")
+    sh.add_argument("--monat", required=True, help="JJJJ-MM")
+    sh.add_argument("--belege", type=Path, help="CSV der JTL-Belege (ohne: direkt aus JTL holen)")
+    sh.add_argument("--jtl-skript", type=Path, default=None)
+    sh.add_argument("--kontierung", type=Path, default=Path("config/kontierung_jtl2datev.yaml"))
+    sh.add_argument("--ziel", type=Path, default=None)
+
     args = p.parse_args(argv)
     if args.befehl == "export-amazon":
         return _export_amazon(args)
@@ -95,6 +102,8 @@ def main(argv: list[str] | None = None) -> int:
         return _monat_export(args)
     if args.befehl == "export-mollie":
         return _export_mollie(args)
+    if args.befehl == "export-shopify":
+        return _export_shopify(args)
     if args.befehl == "export-otto":
         return _export_otto(args)
     if args.befehl == "export-paypal":
@@ -141,10 +150,11 @@ def _abruf(args: argparse.Namespace) -> int:
 
         c = get_credential("wsdatev-shopify")
         abl = Ablage(args.ziel, "shopify", "haupt", args.monat)
-        if not args.shop:
+        shop = args.shop or (lade_kontierung(Path("config/kontierung_jtl2datev.yaml")).get("shopify") or {}).get("shop")
+        if not shop:
             print("Shopify: --shop xxx.myshopify.com angeben")
             return 2
-        n = shopify.abrufen(s, args.shop, c.user, c.password, args.monat, abl)
+        n = shopify.abrufen(s, shop, c.user, c.password, args.monat, abl)
         print(f"Shopify {args.monat}: {n} Transaktionen -> {abl.ordner}")
         return 0
     if args.anbieter == "kaufland":
@@ -354,10 +364,16 @@ def _monat_export(args: argparse.Namespace) -> int:
                 anbieter="paypal", monat=args.monat, konto="1", ziel=Path("exports"), shop=None))))
         schritte.append(("PayPal", lambda: _export_paypal(argparse.Namespace(
             **gemeinsam, transaktionen=None, belege=None, ziel=ordner / f"EXTF_PayPal_{args.monat}.csv"))))
-        schritte.append(("Mollie-Abruf", lambda: _abruf(argparse.Namespace(
-            anbieter="mollie", monat=args.monat, konto="1", ziel=Path("exports"), shop=None))))
+        if not args.ohne_abruf:
+            schritte.append(("Mollie-Abruf", lambda: _abruf(argparse.Namespace(
+                anbieter="mollie", monat=args.monat, konto="1", ziel=Path("exports"), shop=None))))
         schritte.append(("Mollie", lambda: _export_mollie(argparse.Namespace(
             **gemeinsam, belege=None, gutschriften=None, ziel=ordner / f"EXTF_Mollie_{args.monat}.csv"))))
+        if not args.ohne_abruf:
+            schritte.append(("Shopify-Abruf", lambda: _abruf(argparse.Namespace(
+                anbieter="shopify", monat=args.monat, konto="1", ziel=Path("exports"), shop=None))))
+        schritte.append(("Shopify", lambda: _export_shopify(argparse.Namespace(
+            **gemeinsam, belege=None, ziel=ordner / f"EXTF_Shopify_{args.monat}.csv"))))
         if args.otto_datei:
             schritte.append(("OTTO", lambda: _export_otto(argparse.Namespace(
                 monat=args.monat, datei=args.otto_datei, kontierung=args.kontierung, gutschriften=None,
@@ -378,10 +394,41 @@ def _monat_export(args: argparse.Namespace) -> int:
         print(f"{name}: {status}")
     if args.teil != 1 and not args.otto_datei:
         protokoll.append("Hinweis: OTTO ausgelassen (--otto-datei fehlt).")
-    protokoll.append("Nicht automatisch: Kaufland (gesperrt), Shopify, eBay (Zugänge fehlen), Billbee.")
+    protokoll.append("Nicht automatisch: Kaufland (gesperrt), eBay (Zugang fehlt), Billbee.")
     (ordner / "protokoll.txt").write_text("\n".join(protokoll) + "\n", encoding="utf-8")
     print(f"Protokoll: {ordner / 'protokoll.txt'}")
     return gesamt
+
+
+def _export_shopify(args: argparse.Namespace) -> int:
+    import csv
+    import json
+    from datetime import timedelta
+
+    from wsdatev import shopify_buchung as sb
+
+    j, m, von, bis = _monat(args.monat)
+    kont = lade_kontierung(args.kontierung)
+    roh = Path("exports") / "rohdaten" / "shopify" / "haupt" / args.monat
+    transaktionen = json.loads((roh / "transaktionen.json").read_text(encoding="utf-8"))
+    namen_datei = roh / "bestellungen.json"
+    namen = json.loads(namen_datei.read_text(encoding="utf-8")) if namen_datei.exists() else {}
+    if not args.belege:
+        from wsdatev import jtl
+
+        sql = jtl.sql_vorlage("shopify_belege.sql", von=von - timedelta(days=60), bis=bis + timedelta(days=10))
+        args.belege = jtl.abfrage_csv(sql, Path("exports") / "rohdaten" / "shopify" / "jtl" / f"{args.monat}.csv",
+                                      args.jtl_skript or jtl.STANDARD_SKRIPT)
+    with args.belege.open(encoding="utf-8-sig", newline="") as fh:
+        belege = list(csv.DictReader(fh, delimiter=";"))
+    buchungen, befunde = sb.baue_buchungen(transaktionen, namen, belege, kont["shopify"],
+                                           kont.get("debitor_je_zahlungsart") or {}, von, bis)
+    ziel = args.ziel or Path("exports") / f"EXTF_Shopify_{args.monat}.csv"
+    _schreibe(ziel, kont, j, m, von, bis, buchungen, "Shopify")
+    print(f"{len(buchungen)} Buchungen -> {ziel}; {len(befunde)} Hinweise/Warnungen")
+    for b in befunde[:60]:
+        print(f"  {b.art}: {b.text} ({b.betrag})")
+    return 0
 
 
 def _export_mollie(args: argparse.Namespace) -> int:
