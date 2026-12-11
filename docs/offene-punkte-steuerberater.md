@@ -21,4 +21,4 @@ werden am Ende gesammelt mit dem Steuerberater besprochen (Vorgabe Marcel, 10.12
 | 14 | Mollie | Klarna über Mollie (30–70 Zahlungen/Monat 2026) erscheint in keinem alten Mollie-Stapel; alte Stapel buchen nur wenige Rechnungen mit Zahlungsart „1“ (ID 66) auf 20001/20000 | klärt sich mit Mollie-Zugang |
 | 15 | Zahlungsarten | Zahlungsart „1“ (ID 66) ist die Zahlungsart der Amazon-Bestellungen (passt zu 20001). Ausnahme: Henkel-Shop (Shop 25) nutzt 66 für Mollie-Zahlungen (1–3 Rechnungen/Monat), gebucht auf 20001 statt 20500 | Debitor 20001 |
 | 16 | PayPal | Rund 13 Zahlungen/Monat mit anderer Belegnummer als JTL2Datev (JTL2Datev gleicht vermutlich Zahler-E-Mail ab; bewusst nicht nachgebaut, Marcel 10.12.) | Summen je Konto gleich |
-| 17 | Zahlungsarten | DocMorris, Shopapotheke, TikTok Shop (eigene Marktplätze) haben keinen Debitor; ebenso „Verrechnung gegen Gutschrift“, „Go Cardless Gebühren“ | Debitor 20000 |
+| 17 | Zahlungsarten | GEKLÄRT (Marcel 11.12.): DocMorris, Shopapotheke, TikTok Shop bleiben ohne eigenen Debitor; ebenso „Verrechnung gegen Gutschrift“, „Go Cardless Gebühren“ | Debitor 20000 |
