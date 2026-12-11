@@ -218,3 +218,20 @@ def test_ebay_signatur_kopf_ed25519():
              '"@authority");created=1700000000')
     sig = base64.b64decode(kopf["Signature"][len("sig1=:"):-1])
     k.public_key().verify(sig, basis.encode())  # wirft bei falscher Signatur
+
+
+def test_billbee_rechnungen_ohne_namen_und_seiten(tmp_path):
+    from wsdatev.abruf import billbee
+
+    class S:
+        def get(self, url, **kw):
+            assert kw["headers"]["X-Billbee-Api-Key"] == "k" and kw["auth"] == ("u", "p")
+            s = kw["params"]["page"]
+            return Antwort({"Paging": {"TotalPages": 2}, "Data": [
+                {"InvoiceNumber": 27361 + s, "InvoiceDate": "2026-08-01T00:00:00", "TotalGross": 10.0,
+                 "CustomerName": "Max Muster", "Positions": [{"TotalGross": 10.0, "VatRate": 19, "Title": "x"}]}]})
+
+    abl = Ablage(tmp_path, "billbee", "haupt", "2026-08")
+    assert billbee.abrufen(S(), "k", "u", "p", "2026-08", abl, pause=0) == 2
+    t = (abl.ordner / "rechnungen.json").read_text(encoding="utf-8")
+    assert "Muster" not in t and "27363" in t and '"Title"' not in t
