@@ -105,6 +105,8 @@ def main(argv: list[str] | None = None) -> int:
     sh = sub.add_parser("export-shopify", help="Shopify-Payments-Transaktionen als EXTF-Stapel")
     sh.add_argument("--monat", required=True, help="JJJJ-MM")
     sh.add_argument("--belege", type=Path, help="CSV der JTL-Belege (ohne: direkt aus JTL holen)")
+    sh.add_argument("--auszahlungs-csv", type=Path, default=None,
+                    help="Shopify-Admin-Export Auszahlungen -> Transaktionen (statt API-Rohdaten)")
     sh.add_argument("--jtl-skript", type=Path, default=None)
     sh.add_argument("--kontierung", type=Path, default=Path("config/kontierung_jtl2datev.yaml"))
     sh.add_argument("--ziel", type=Path, default=None)
@@ -404,7 +406,7 @@ def _monat_export(args: argparse.Namespace) -> int:
         # wiederholte Anmeldeversuche sind dort ausdrücklich unerwünscht. Export nur, wenn Rohdaten vorliegen.
         if (Path("exports") / "rohdaten" / "shopify" / "haupt" / args.monat / "transaktionen.json").exists():
             schritte.append(("Shopify", lambda: _export_shopify(argparse.Namespace(
-                **gemeinsam, belege=None, ziel=ordner / f"EXTF_Shopify_{args.monat}.csv"))))
+                **gemeinsam, belege=None, auszahlungs_csv=None, ziel=ordner / f"EXTF_Shopify_{args.monat}.csv"))))
         if not args.ohne_abruf:
             schritte.append(("eBay-Abruf", lambda: _abruf(argparse.Namespace(
                 anbieter="ebay", monat=args.monat, konto="1", ziel=Path("exports"), shop=None))))
@@ -533,9 +535,12 @@ def _export_shopify(args: argparse.Namespace) -> int:
     j, m, von, bis = _monat(args.monat)
     kont = lade_kontierung(args.kontierung)
     roh = Path("exports") / "rohdaten" / "shopify" / "haupt" / args.monat
-    transaktionen = json.loads((roh / "transaktionen.json").read_text(encoding="utf-8"))
-    namen_datei = roh / "bestellungen.json"
-    namen = json.loads(namen_datei.read_text(encoding="utf-8")) if namen_datei.exists() else {}
+    if getattr(args, "auszahlungs_csv", None):
+        transaktionen, namen = sb.lese_auszahlungs_csv(args.auszahlungs_csv)
+    else:
+        transaktionen = json.loads((roh / "transaktionen.json").read_text(encoding="utf-8"))
+        namen_datei = roh / "bestellungen.json"
+        namen = json.loads(namen_datei.read_text(encoding="utf-8")) if namen_datei.exists() else {}
     if not args.belege:
         from wsdatev import jtl
 

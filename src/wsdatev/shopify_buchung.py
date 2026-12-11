@@ -41,6 +41,39 @@ def _d(x: Any) -> Decimal:
     return Decimal(str(x or "0"))
 
 
+CSV_TYP = {"charge": "charge", "refund": "refund", "payout": "payout", "adjustment": "adjustment",
+           "chargeback": "dispute", "dispute": "dispute", "chargeback won": "dispute_reversal",
+           "reserve": "reserve", "application fee refund": "adjustment"}
+
+
+def lese_auszahlungs_csv(pfad) -> tuple[list[dict[str, Any]], dict[str, str]]:
+    """Shopify-Admin-Export „Finanzen → Auszahlungen → Transaktionen exportieren“ (CSV) in das Format der
+    Balance Transactions umwandeln. Spalten (englisch): Transaction Date, Type, Order, Payout Status, Payout Date,
+    Payout ID, Amount, Fee, Net, Currency. Gibt Transaktionen und Bestellnamen (Pseudo-ID -> Name) zurück."""
+    import csv
+
+    trans: list[dict[str, Any]] = []
+    namen: dict[str, str] = {}
+    with open(pfad, encoding="utf-8-sig", newline="") as fh:
+        for i, z in enumerate(csv.DictReader(fh)):
+            z = {(k or "").strip().lower(): (v or "").strip() for k, v in z.items()}
+            typ = CSV_TYP.get(z.get("type", "").lower(), z.get("type", "").lower())
+            zeit = z.get("transaction date", "")
+            zeit = zeit.replace(" ", "T", 1) if "T" not in zeit else zeit
+            zeit = zeit.replace(" ", "")  # "2026-10-05T10:00:00 +0200" -> "...+0200"
+            if zeit[-5:-4] in "+-" and zeit[-3] != ":":
+                zeit = zeit[:-2] + ":" + zeit[-2:]
+            bestellung = z.get("order", "").lstrip("#")
+            sid = f"csv{i}" if bestellung else ""
+            if bestellung:
+                namen[sid] = bestellung
+            trans.append({"id": f"csv{i}", "type": typ, "amount": z.get("amount") or "0", "fee": z.get("fee") or "0",
+                          "net": z.get("net") or "0", "currency": z.get("currency") or "EUR", "processed_at": zeit,
+                          "payout_id": z.get("payout id", ""), "payout_status": z.get("payout status", ""),
+                          "source_order_id": sid})
+    return trans, namen
+
+
 def baue_buchungen(transaktionen: Iterable[dict[str, Any]], bestellnamen: dict[str, str],
                    belege: Iterable[dict[str, str]], konten: dict[str, Any], debitor_je_zahlungsart: dict[str, str],
                    von: date, bis: date) -> tuple[list[Buchung], list[Befund]]:

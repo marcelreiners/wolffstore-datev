@@ -32,3 +32,18 @@ def test_zahlung_erstattung_auszahlung():
                  ("2026-10-10", "1465", "H", "38.10", "555", ""),
                  ("2026-10-11", "1590", "H", "1.00", "5", "")]
     assert [x.art for x in f] == ["hinweis"]
+
+
+def test_auszahlungs_csv_aus_admin(tmp_path):
+    p = tmp_path / "t.csv"
+    p.write_text("Transaction Date,Type,Order,Card Brand,Payout Status,Payout Date,Payout ID,Amount,Fee,Net,Currency\n"
+                 "2026-10-05 23:30:00 +0200,charge,#SW1002,visa,paid,2026-10-08,555,40.00,1.20,38.80,EUR\n"
+                 "2026-10-08 02:00:00 +0200,payout,,,paid,2026-10-08,555,-38.80,0.00,-38.80,EUR\n", encoding="utf-8")
+    tx, namen = sb.lese_auszahlungs_csv(p)
+    belege = [{"art": "RE", "belegnr": "RE/1", "rechnung": "RE/1", "ext_auftrag": "SW1002", "transaktion_id": "",
+               "zahlungsart": "15", "kunden_debitor": "0"}]
+    b, f = sb.baue_buchungen(tx, namen, belege, KONTEN, {"15": "20600"}, date(2026, 10, 1), date(2026, 10, 31))
+    z = [(x.belegdatum.isoformat(), x.gegenkonto, x.soll_haben, str(x.umsatz), x.belegfeld1) for x in b]
+    assert z == [("2026-10-05", "20600", "S", "40.00", "RE/1"), ("2026-10-05", "5910", "H", "1.20", "RE/1"),
+                 ("2026-10-08", "1465", "H", "38.80", "555")]
+    assert not f
