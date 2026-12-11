@@ -66,6 +66,42 @@ def bestellnamen(session: HttpSession, shop: str, token: str, ids: list[int]) ->
     return out
 
 
+SCOPES = "read_shopify_payments_payouts,read_shopify_payments_accounts"
+REDIRECT = "https://localhost/wsdatev/callback"
+
+
+def anmelde_url(shop: str, client_id: str, state: str) -> str:
+    from urllib.parse import urlencode
+
+    return f"https://{shop}/admin/oauth/authorize?" + urlencode(
+        {"client_id": client_id, "scope": SCOPES, "redirect_uri": REDIRECT, "state": state})
+
+
+def pruefe_rueckleitung(url: str, secret: str, state: str, shop: str) -> str:
+    """Zurückgeleitete Adresse prüfen (state, shop, HMAC) und den Code zurückgeben."""
+    import hashlib
+    import hmac
+    from urllib.parse import parse_qsl, urlparse
+
+    teile = dict(parse_qsl(urlparse(url.strip()).query, keep_blank_values=True))
+    if teile.get("state") != state:
+        raise ValueError("state passt nicht – bitte die Anmeldung neu starten")
+    if teile.get("shop") != shop:
+        raise ValueError(f"falscher Shop: {teile.get('shop')}")
+    mac = teile.pop("hmac", "")
+    nachricht = "&".join(f"{k}={v}" for k, v in sorted(teile.items()))
+    if not hmac.compare_digest(hmac.new(secret.encode(), nachricht.encode(), hashlib.sha256).hexdigest(), mac):
+        raise ValueError("HMAC ungültig")
+    return teile["code"]
+
+
+def code_tauschen(session: HttpSession, shop: str, client_id: str, secret: str, code: str) -> dict[str, Any]:
+    r = pruefe(session.post(f"https://{shop}/admin/oauth/access_token",
+                            data={"client_id": client_id, "client_secret": secret, "code": code}, timeout=60),
+               "Shopify-Anmeldung")
+    return r.json()
+
+
 def zugriffstoken(session: HttpSession, shop: str, client_id: str, secret: str) -> str:
     r = pruefe(session.post(f"https://{shop}/admin/oauth/access_token",
                             data={"grant_type": "client_credentials", "client_id": client_id,
@@ -73,8 +109,10 @@ def zugriffstoken(session: HttpSession, shop: str, client_id: str, secret: str) 
     return r.json()["access_token"]
 
 
-def abrufen(session: HttpSession, shop: str, client_id: str, secret: str, monat: str, ablage: Ablage) -> int:
-    token = zugriffstoken(session, shop, client_id, secret)
+def abrufen(session: HttpSession, shop: str, client_id: str, secret: str, monat: str, ablage: Ablage,
+            token: str | None = None) -> int:
+    """Mit gespeichertem Zugriffstoken (Kunden-Shop, per shopify-anmelden) oder per Client-Credentials."""
+    token = token or zugriffstoken(session, shop, client_id, secret)
     start, ende = monat_grenzen(monat)
     start, ende = start - timedelta(days=1), ende + timedelta(days=1)
     daten = transaktionen(session, shop, token, start, ende)

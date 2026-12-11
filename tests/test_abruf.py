@@ -235,3 +235,21 @@ def test_billbee_rechnungen_ohne_namen_und_seiten(tmp_path):
     assert billbee.abrufen(S(), "k", "u", "p", "2026-08", abl, pause=0) == 2
     t = (abl.ordner / "rechnungen.json").read_text(encoding="utf-8")
     assert "Muster" not in t and "27363" in t and '"Title"' not in t
+
+
+def test_shopify_anmeldung_hmac_und_state():
+    import hashlib
+    import hmac
+
+    from wsdatev.abruf import shopify
+
+    u = shopify.anmelde_url("s.myshopify.com", "cid", "st")
+    assert "redirect_uri=https%3A%2F%2Flocalhost%2Fwsdatev%2Fcallback" in u and "read_shopify_payments_payouts" in u
+    teile = {"code": "abc", "shop": "s.myshopify.com", "state": "st", "timestamp": "1"}
+    mac = hmac.new(b"geheim", "&".join(f"{k}={v}" for k, v in sorted(teile.items())).encode(),
+                   hashlib.sha256).hexdigest()
+    url = "https://localhost/wsdatev/callback?" + "&".join(f"{k}={v}" for k, v in teile.items()) + f"&hmac={mac}"
+    assert shopify.pruefe_rueckleitung(url, "geheim", "st", "s.myshopify.com") == "abc"
+    import pytest
+    with pytest.raises(ValueError):
+        shopify.pruefe_rueckleitung(url, "falsch", "st", "s.myshopify.com")

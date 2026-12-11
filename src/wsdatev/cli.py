@@ -88,6 +88,9 @@ def main(argv: list[str] | None = None) -> int:
     ea.add_argument("--konto", default="1")
     ea.add_argument("--benutzer", default="wolffstore_gmbh")
 
+    sa = sub.add_parser("shopify-anmelden", help="eigene Shopify-Lese-App im Shop installieren (legt Zugang in den Tresor)")
+    sa.add_argument("--shop", default=None)
+
     tr = sub.add_parser("tresor-eintragen", help="Zugangsdaten sicher in den Windows-Tresor legen (verdeckte Eingabe)")
     tr.add_argument("name", help="z. B. wsdatev-billbee-key")
     tr.add_argument("--benutzer", default=None)
@@ -132,6 +135,8 @@ def main(argv: list[str] | None = None) -> int:
         return _monat_export(args)
     if args.befehl == "export-mollie":
         return _export_mollie(args)
+    if args.befehl == "shopify-anmelden":
+        return _shopify_anmelden(args)
     if args.befehl == "tresor-eintragen":
         return _tresor_eintragen(args)
     if args.befehl == "export-billbee":
@@ -209,7 +214,11 @@ def _abruf(args: argparse.Namespace) -> int:
         if not shop:
             print("Shopify: --shop xxx.myshopify.com angeben")
             return 2
-        n = shopify.abrufen(s, shop, c.user, c.password, args.monat, abl)
+        try:
+            tok = get_credential("wsdatev-shopify-token").password
+        except LookupError:
+            tok = None
+        n = shopify.abrufen(s, shop, c.user, c.password, args.monat, abl, tok)
         print(f"Shopify {args.monat}: {n} Transaktionen -> {abl.ordner}")
         return 0
     if args.anbieter == "kaufland":
@@ -458,6 +467,32 @@ def _monat_export(args: argparse.Namespace) -> int:
     (ordner / "protokoll.txt").write_text("\n".join(protokoll) + "\n", encoding="utf-8")
     print(f"Protokoll: {ordner / 'protokoll.txt'}")
     return gesamt
+
+
+def _shopify_anmelden(args: argparse.Namespace) -> int:
+    import secrets
+    import webbrowser
+
+    import requests
+
+    from wsdatev.abruf import shopify
+    from wsdatev.config import get_credential, speichere_credential
+
+    app = get_credential("wsdatev-shopify-lesen")
+    shop = args.shop or (lade_kontierung(Path("config/kontierung_jtl2datev.yaml")).get("shopify") or {}).get("shop")
+    state = secrets.token_urlsafe(16)
+    url = shopify.anmelde_url(shop, app.user, state)
+    print("Im Browser im Shop anmelden und „Installieren“ klicken. Danach lädt eine Seite NICHT (localhost) –")
+    print("das ist richtig. Falls sich kein Browser öffnet, diese Adresse öffnen:\n", url)
+    webbrowser.open(url)
+    zurueck = input("Komplette Adresse aus der Adresszeile hier einfügen und Enter: ")
+    code = shopify.pruefe_rueckleitung(zurueck, app.password, state, shop)
+    antwort = shopify.code_tauschen(requests.Session(), shop, app.user, app.password, code)
+    fehlend = set(shopify.SCOPES.split(",")) - set((antwort.get("scope") or "").split(","))
+    n = speichere_credential("wsdatev-shopify-token", shop, antwort["access_token"])
+    print(f"Gespeichert unter wsdatev-shopify-token ({n} Eintrag/Einträge)."
+          + (f" Achtung, Rechte fehlen: {', '.join(sorted(fehlend))}" if fehlend else " Rechte OK."))
+    return 0
 
 
 def _tresor_eintragen(args: argparse.Namespace) -> int:
