@@ -83,6 +83,14 @@ def main(argv: list[str] | None = None) -> int:
     mo2.add_argument("--kontierung", type=Path, default=Path("config/kontierung_jtl2datev.yaml"))
     mo2.add_argument("--ziel", type=Path, default=None)
 
+    eb = sub.add_parser("export-ebay", help="eBay-Transaktionen und -Auszahlungen als EXTF-Stapel")
+    eb.add_argument("--monat", required=True, help="JJJJ-MM")
+    eb.add_argument("--konto", default="1", help="eBay-Konto (1 = wolffstore_gmbh)")
+    eb.add_argument("--belege", type=Path, help="CSV der JTL-Belege (ohne: direkt aus JTL holen)")
+    eb.add_argument("--jtl-skript", type=Path, default=None)
+    eb.add_argument("--kontierung", type=Path, default=Path("config/kontierung_jtl2datev.yaml"))
+    eb.add_argument("--ziel", type=Path, default=None)
+
     sh = sub.add_parser("export-shopify", help="Shopify-Payments-Transaktionen als EXTF-Stapel")
     sh.add_argument("--monat", required=True, help="JJJJ-MM")
     sh.add_argument("--belege", type=Path, help="CSV der JTL-Belege (ohne: direkt aus JTL holen)")
@@ -102,6 +110,8 @@ def main(argv: list[str] | None = None) -> int:
         return _monat_export(args)
     if args.befehl == "export-mollie":
         return _export_mollie(args)
+    if args.befehl == "export-ebay":
+        return _export_ebay(args)
     if args.befehl == "export-shopify":
         return _export_shopify(args)
     if args.befehl == "export-otto":
@@ -374,6 +384,11 @@ def _monat_export(args: argparse.Namespace) -> int:
                 anbieter="shopify", monat=args.monat, konto="1", ziel=Path("exports"), shop=None))))
         schritte.append(("Shopify", lambda: _export_shopify(argparse.Namespace(
             **gemeinsam, belege=None, ziel=ordner / f"EXTF_Shopify_{args.monat}.csv"))))
+        if not args.ohne_abruf:
+            schritte.append(("eBay-Abruf", lambda: _abruf(argparse.Namespace(
+                anbieter="ebay", monat=args.monat, konto="1", ziel=Path("exports"), shop=None))))
+        schritte.append(("eBay", lambda: _export_ebay(argparse.Namespace(
+            **gemeinsam, konto="1", belege=None, ziel=ordner / f"EXTF_eBay_{args.monat}.csv"))))
         if args.otto_datei:
             schritte.append(("OTTO", lambda: _export_otto(argparse.Namespace(
                 monat=args.monat, datei=args.otto_datei, kontierung=args.kontierung, gutschriften=None,
@@ -394,10 +409,40 @@ def _monat_export(args: argparse.Namespace) -> int:
         print(f"{name}: {status}")
     if args.teil != 1 and not args.otto_datei:
         protokoll.append("Hinweis: OTTO ausgelassen (--otto-datei fehlt).")
-    protokoll.append("Nicht automatisch: Kaufland (gesperrt), eBay (Zugang fehlt), Billbee.")
+    protokoll.append("Nicht automatisch: Kaufland (gesperrt), Billbee.")
     (ordner / "protokoll.txt").write_text("\n".join(protokoll) + "\n", encoding="utf-8")
     print(f"Protokoll: {ordner / 'protokoll.txt'}")
     return gesamt
+
+
+def _export_ebay(args: argparse.Namespace) -> int:
+    import csv
+    import json
+    from datetime import timedelta
+
+    from wsdatev import ebay_buchung as eb
+
+    j, m, von, bis = _monat(args.monat)
+    kont = lade_kontierung(args.kontierung)
+    konten = next(x for x in kont["ebay_konten"] if str(x.get("nr")) == str(args.konto))
+    roh = Path("exports") / "rohdaten" / "ebay" / ("haupt" if str(args.konto) == "1" else f"konto{args.konto}") / args.monat
+    tx = json.loads((roh / "transaktionen.json").read_text(encoding="utf-8"))
+    po = json.loads((roh / "auszahlungen.json").read_text(encoding="utf-8"))
+    if not args.belege:
+        from wsdatev import jtl
+
+        sql = jtl.sql_vorlage("ebay_belege.sql", von=von - timedelta(days=90), bis=bis + timedelta(days=10))
+        args.belege = jtl.abfrage_csv(sql, Path("exports") / "rohdaten" / "ebay" / "jtl" / f"{args.monat}.csv",
+                                      args.jtl_skript or jtl.STANDARD_SKRIPT)
+    with args.belege.open(encoding="utf-8-sig", newline="") as fh:
+        belege = list(csv.DictReader(fh, delimiter=";"))
+    buchungen, befunde = eb.baue_buchungen(tx, po, belege, konten, von, bis)
+    ziel = args.ziel or Path("exports") / f"EXTF_eBay_{args.monat}.csv"
+    _schreibe(ziel, kont, j, m, von, bis, buchungen, "eBay")
+    print(f"{len(buchungen)} Buchungen -> {ziel}; {len(befunde)} Warnungen")
+    for b in befunde[:60]:
+        print(f"  {b.art}: {b.text} ({b.betrag})")
+    return 0
 
 
 def _export_shopify(args: argparse.Namespace) -> int:

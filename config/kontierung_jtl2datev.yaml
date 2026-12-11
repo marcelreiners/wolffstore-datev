@@ -1807,12 +1807,14 @@ ebay_konten:
   bank: 1465
   debitor: 20400
   einbehalt: 1371
+  gebuehren_bu: '9'
 - nr: 2
   geldkonto: 1878
   gebuehren: 5902
   bank: 1465
   debitor: 20400
   einbehalt: 1371
+  gebuehren_bu: '9'
 # Debitor je JTL-Zahlungsart (kZahlungsart der Rechnung), aus der Tabelle Zahlungsart -> Debitor
 # in JTL2Fibu.xml. Zahlungsarten ohne Eintrag: Standard-Debitor. Beim Kunden hinterlegte
 # Debitorennummer (tKunde.nDebitorennr) hat Vorrang.
