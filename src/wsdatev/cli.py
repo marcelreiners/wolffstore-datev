@@ -88,6 +88,10 @@ def main(argv: list[str] | None = None) -> int:
     ea.add_argument("--konto", default="1")
     ea.add_argument("--benutzer", default="wolffstore_gmbh")
 
+    es = sub.add_parser("ebay-signaturschluessel",
+                        help="eBay-Signaturschlüssel einmalig erzeugen (legt wsdatev-ebay-signatur an)")
+    es.add_argument("--neu", action="store_true", help="auch erzeugen, wenn schon einer im Tresor liegt")
+
     eb = sub.add_parser("export-ebay", help="eBay-Transaktionen und -Auszahlungen als EXTF-Stapel")
     eb.add_argument("--monat", required=True, help="JJJJ-MM")
     eb.add_argument("--konto", default="1", help="eBay-Konto (1 = wolffstore_gmbh)")
@@ -115,6 +119,8 @@ def main(argv: list[str] | None = None) -> int:
         return _monat_export(args)
     if args.befehl == "export-mollie":
         return _export_mollie(args)
+    if args.befehl == "ebay-signaturschluessel":
+        return _ebay_signaturschluessel(args)
     if args.befehl == "ebay-anmelden":
         return _ebay_anmelden(args)
     if args.befehl == "export-ebay":
@@ -159,7 +165,13 @@ def _abruf(args: argparse.Namespace) -> int:
         name = "wsdatev-ebay" if args.konto in ("1", "haupt") else f"wsdatev-ebay-{args.konto}"
         konto = get_credential(name)
         abl = Ablage(args.ziel, "ebay", "haupt" if args.konto == "1" else f"konto{args.konto}", args.monat)
-        n = ebay.abrufen(s, app.user, app.password, konto.password, args.monat, abl)
+        import json as _json
+
+        try:
+            signatur = _json.loads(get_credential("wsdatev-ebay-signatur").password)
+        except LookupError:
+            signatur = None
+        n = ebay.abrufen(s, app.user, app.password, konto.password, args.monat, abl, signatur)
         print(f"eBay {args.monat}: {n} Transaktionen -> {abl.ordner}")
         return 0
     if args.anbieter == "shopify":
@@ -420,6 +432,31 @@ def _monat_export(args: argparse.Namespace) -> int:
     (ordner / "protokoll.txt").write_text("\n".join(protokoll) + "\n", encoding="utf-8")
     print(f"Protokoll: {ordner / 'protokoll.txt'}")
     return gesamt
+
+
+def _ebay_signaturschluessel(args: argparse.Namespace) -> int:
+    """Einmalig: Ed25519-Signaturschlüssel bei eBay erzeugen und im Tresor ablegen (ohne Anzeige)."""
+    import json
+
+    import requests
+
+    from wsdatev.abruf import ebay
+    from wsdatev.config import get_credential, speichere_credential
+
+    if not args.neu:
+        try:
+            get_credential("wsdatev-ebay-signatur")
+            print("wsdatev-ebay-signatur liegt schon im Tresor (--neu erzeugt einen weiteren).")
+            return 0
+        except LookupError:
+            pass
+    app = get_credential("wsdatev-ebay-app")
+    k = ebay.signaturschluessel_erzeugen(requests.Session(), app.user, app.password)
+    n = speichere_credential("wsdatev-ebay-signatur", k["signingKeyId"],
+                             json.dumps({"jwe": k["jwe"], "privateKey": k["privateKey"]}))
+    ok = json.loads(get_credential("wsdatev-ebay-signatur").password)["jwe"] == k["jwe"]
+    print(f"Signaturschlüssel gespeichert unter wsdatev-ebay-signatur ({n} Einträge), Prüfung: {'OK' if ok else 'FEHLER'}")
+    return 0 if ok else 1
 
 
 def _ebay_anmelden(args: argparse.Namespace) -> int:

@@ -197,3 +197,24 @@ def test_ebay_anmeldung_url_und_code():
     assert ebay.code_aus_url("https://signin.ebay.de/ws/eBayISAPI.dll?ThirdPartyAuthSucessFailure&isAuthSuccessful=true"
                              "&code=v%5E1.1%23abc&expires_in=299") == "v^1.1#abc"
     assert ebay.code_aus_url("v%5E1.1%23xyz") == "v^1.1#xyz"
+
+
+def test_ebay_signatur_kopf_ed25519():
+    import base64
+
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+    from wsdatev.abruf import ebay
+
+    k = Ed25519PrivateKey.generate()
+    der = k.private_bytes(serialization.Encoding.DER, serialization.PrivateFormat.PKCS8, serialization.NoEncryption())
+    kopf = ebay.signatur_kopf("GET", "https://apiz.ebay.com/sell/finances/v1/transaction?limit=1", "JWE",
+                              base64.b64encode(der).decode(), jetzt=1700000000)
+    assert kopf["Signature-Input"] == ('sig1=("x-ebay-signature-key" "@method" "@path" "@authority");'
+                                       'created=1700000000')
+    basis = ('"x-ebay-signature-key": JWE\n"@method": GET\n"@path": /sell/finances/v1/transaction\n'
+             '"@authority": apiz.ebay.com\n"@signature-params": ("x-ebay-signature-key" "@method" "@path" '
+             '"@authority");created=1700000000')
+    sig = base64.b64decode(kopf["Signature"][len("sig1=:"):-1])
+    k.public_key().verify(sig, basis.encode())  # wirft bei falscher Signatur
