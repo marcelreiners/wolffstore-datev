@@ -7,10 +7,12 @@ JTL2Datev-Stapel „EBayPay_wolffstore_gmbh“ 10/2026:
   eBay-Bestellnummer; bei Erstattung die Gutschrift der Rechnung (gleicher Betrag, sonst die erste).
 - Gebühren ohne Bestellung (NON_SALE_CHARGE, SHIPPING_LABEL): je Tag verdichtet „Gebuehr kumuliert TT.MM.JJJJ“,
   außer OTHER_FEES (Monatsrechnung): eigene Zeile, Text = transactionMemo.
-- TRANSFER/ADJUSTMENT: Gebührenkonto ohne BU, „interner Transfer (Gebühren)“.
+- ADJUSTMENT: Gebührenkonto ohne BU, „interner Transfer (Gebühren)“.
+- TRANSFER (Bankeinzug aufs Guthaben): Bankkonto, „Bankeinzug“, Belegfeld 1 = payoutId der Transaktion.
+- DISPUTE: Einbehaltkonto (1371) „Einbehalt“; CREDIT mit Referenz CASE_ID: 1371 „Einbehalt Rückbuchung“.
 - Auszahlung (payouts): Bankkonto H, Belegfeld 1 = Payout-ID, „Auszahlung“.
 Datum: transactionDate in US-Pazifikzeit (wie JTL2Datev, auch für die Monatszugehörigkeit), payoutDate in
-deutscher Zeit. Abgeglichen mit 10/2026.
+deutscher Zeit. Abgeglichen mit 09 und 10/2026.
 """
 
 from __future__ import annotations
@@ -93,7 +95,7 @@ def baue_buchungen(transaktionen: Iterable[dict[str, Any]], auszahlungen: Iterab
             brutto = _w(t.get("totalFeeBasisAmount")) or (betrag + gebuehr if v > 0 else betrag - gebuehr)
             if re is None:
                 beleg = auftrag or t.get("transactionId", "")
-            elif typ in ("REFUND", "DISPUTE") and re.get("rechnung"):
+            elif typ == "REFUND" and re.get("rechnung"):
                 offen = gs_je_rechnung.get(re.get("rechnung", ""), [])
                 g = next((x for x in offen if abs(_w(x.get("betrag"))) == brutto), offen[0] if offen else None)
                 if g is not None:
@@ -101,7 +103,15 @@ def baue_buchungen(transaktionen: Iterable[dict[str, Any]], auszahlungen: Iterab
                 beleg = (g or re).get("belegnr", "")
             else:
                 beleg = re.get("belegnr", "")
-            if typ == "SALE":
+            fall = any((r.get("referenceType") or "").upper() == "CASE_ID" for r in t.get("references") or [])
+            if typ == "DISPUTE":
+                # Einbehalt bei Zahlungsstreit (so JTL2Datev): Einbehaltkonto, ohne BU
+                buche(v * betrag, k["einbehalt"], tag, beleg, "Einbehalt")
+                buche(-gebuehr if v > 0 else gebuehr, k["gebuehren"], tag, beleg, f"{auftrag} eBay Gebühr", gebuehren_bu)
+            elif typ == "CREDIT" and fall:
+                buche(v * betrag, k["einbehalt"], tag, beleg, "Einbehalt Rückbuchung")
+                buche(gebuehr, k["gebuehren"], tag, beleg, f"{auftrag} eBay Gebühr", gebuehren_bu)
+            elif typ == "SALE":
                 buche(brutto, k["debitor"], tag, beleg, f"{auftrag} eBay")
                 buche(-gebuehr, k["gebuehren"], tag, beleg, f"{auftrag} eBay Gebühr", gebuehren_bu)
             elif typ == "CREDIT":
@@ -111,7 +121,10 @@ def baue_buchungen(transaktionen: Iterable[dict[str, Any]], auszahlungen: Iterab
             else:
                 buche(-brutto, k["debitor"], tag, beleg, f"{auftrag} eBay Erstattung")
                 buche(gebuehr, k["gebuehren"], tag, beleg, f"{auftrag} eBay Gebührenerstattung", gebuehren_bu)
-        elif typ in ("TRANSFER", "ADJUSTMENT"):
+        elif typ == "TRANSFER":
+            # Bankeinzug auf das eBay-Guthaben (so JTL2Datev): Bankkonto, Belegfeld = zugehörige Auszahlung
+            buche(v * betrag, k["bank"], tag, str(t.get("payoutId") or ""), "Bankeinzug")
+        elif typ == "ADJUSTMENT":
             buche(v * betrag, k["gebuehren"], tag, "", "interner Transfer (Gebühren)")
         elif typ == "NON_SALE_CHARGE" and (t.get("feeType") or "").upper() == "OTHER_FEES":
             buche(v * betrag, k["gebuehren"], tag, "", t.get("transactionMemo") or "eBay Rechnung", gebuehren_bu)

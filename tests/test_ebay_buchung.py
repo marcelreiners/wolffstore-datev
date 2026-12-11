@@ -54,3 +54,19 @@ def test_regeln_wie_jtl2datev_oktober():
                  (6, "5902", "H", "1.50", "", "9", "Gebuehr kumuliert 06.10.2026"),
                  (7, "1465", "H", "40.00", "7000000001", "", "Auszahlung")]
     assert not f
+
+
+def test_september_bankeinzug_und_zahlungsstreit():
+    fall = [{"referenceId": "5", "referenceType": "CASE_ID"}]
+    tx = [_t(1, "TRANSFER", "CREDIT", "326.27", "2026-09-10T12:00:00.000Z", payoutId="7738969476",
+             transactionMemo="TRANSFER_FROM"),
+          _t(2, "DISPUTE", "DEBIT", "60.00", "2026-09-26T12:00:00.000Z", "44-4-4", references=fall),
+          _t(3, "REFUND", "DEBIT", "60.00", "2026-09-26T12:01:00.000Z", "44-4-4", references=fall),
+          _t(4, "CREDIT", "CREDIT", "60.00", "2026-09-26T12:02:00.000Z", "44-4-4", references=fall)]
+    b, f = eb.baue_buchungen(tx, [], [], KONTEN, date(2026, 9, 1), date(2026, 9, 30))
+    z = [(x.gegenkonto, x.soll_haben, str(x.umsatz), x.belegfeld1, x.bu_schluessel, x.buchungstext) for x in b]
+    assert z == [("1465", "S", "326.27", "7738969476", "", "Bankeinzug"),
+                 ("1371", "H", "60.00", "44-4-4", "", "Einbehalt"),
+                 ("20400", "H", "60.00", "44-4-4", "", "44-4-4 eBay Erstattung"),
+                 ("1371", "S", "60.00", "44-4-4", "", "Einbehalt Rückbuchung")]
+    assert not f
