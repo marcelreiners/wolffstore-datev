@@ -18,7 +18,7 @@ werden am Ende gesammelt mit dem Steuerberater besprochen (Vorgabe Marcel, 10.12
 | 11 | VK | Debitor aus heutigem Kundenstamm: ein Kunde hat inzwischen eine Debitorennummer, bisher 20000 gebucht | wsdatev nimmt den heutigen Stand |
 | 12 | VK | Leistungsdatum in JTL nachträglich geändert (58 Rechnungen in 10/2026 anders als im Alt-Export) | wsdatev nimmt den heutigen Stand |
 | 13 | VK | Debitoren-Stammdaten (Stamm_DebKred) enthalten Personendaten (Adresse, Telefon, E-Mail) | noch nicht gebaut |
-| 14 | Mollie | Klarna über Mollie (30–70 Zahlungen/Monat 2026) erscheint in keinem alten Mollie-Stapel; das Mollie-Konto enthält kein Klarna (geprüft 11.12.), Abrechnungsweg bei Marcel angefragt | offen |
+| 14 | Shop Apotheke | Zahlungsarten 72/73 „Klarna“ sind Shop-Apotheke-Bestellungen über Mirakl (Plattform 162), Geld kommt mit der Shop-Apotheke-Auszahlung. Alt (und neu) auf Debitor 20500 (= Mollie), während Shop-Apotheke-Zahlungsart 91 auf 20000 bucht; 2026 ca. 30–70 Zahlungen/Monat, 1–3 T€ | 20500 wie bisher |
 | 15 | Zahlungsarten | Zahlungsart „1“ (ID 66) ist die Zahlungsart der Amazon-Bestellungen (passt zu 20001). Ausnahme: Henkel-Shop (Shop 25) nutzt 66 für Mollie-Zahlungen (1–3 Rechnungen/Monat), gebucht auf 20001 statt 20500 | Debitor 20001 |
 | 16 | PayPal | Rund 13 Zahlungen/Monat mit anderer Belegnummer als JTL2Datev (JTL2Datev gleicht vermutlich Zahler-E-Mail ab; bewusst nicht nachgebaut, Marcel 10.12.) | Summen je Konto gleich |
 | 17 | Zahlungsarten | GEKLÄRT (Marcel 11.12.): DocMorris, Shopapotheke, TikTok Shop bleiben ohne eigenen Debitor; ebenso „Verrechnung gegen Gutschrift“, „Go Cardless Gebühren“ | Debitor 20000 |
