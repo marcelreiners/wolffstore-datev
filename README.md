@@ -15,9 +15,9 @@ Plan und Hintergrund: Claude Doc „JTL2Datev ersetzen: Analyse und Vorschlag Ei
 | PayPal | PayPal Transaction Search API (`abruf paypal`, `export-paypal`) | Parallelbetrieb: 10/2026 je Gegenkonto gleich |
 | OTTO | Kontoauszug-CSV aus dem Partnerportal (`export-otto`) | Parallelbetrieb: 10/2026 summengleich |
 | Kaufland | Seller API, Buchungsreport (`abruf kaufland`) | vorbereitet; Konto derzeit gesperrt |
-| Mollie | Mollie Balances API (`abruf mollie`) | vorbereitet; Zugang fehlt |
-| Shopify Payments | Shopify Admin API (`abruf shopify`) | vorbereitet; Zugang fehlt |
-| eBay | eigene eBay-App oder Transaktionsbericht | offen (Jera-Zugang nicht übertragbar) |
+| Mollie | Mollie API (`abruf mollie`, `export-mollie`) | fertig; 03/04/06/10 2026 abgeglichen (Rest: 1703-Cent-Beträge bis 04/2026) |
+| Shopify Payments | Shopify Admin API (`abruf shopify`, `export-shopify`) | gebaut; Zugang über Thomas (Connector-App darf nicht genutzt werden), kein Auto-Abruf |
+| eBay | Sell Finances API mit Signatur (`ebay-anmelden`, `ebay-signaturschluessel`, `abruf ebay`, `export-ebay`) | fertig; 01–10/2026 abgeglichen, 5902-Saldo centgenau |
 | Zalando, Stripe | – | 2026 keine Umsätze |
 | Billbee (wolffstore_gmbh) | Billbee-Rechnungen + DATEV-Export aus Billbee | später (eigenes Modul) |
 
