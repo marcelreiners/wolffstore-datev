@@ -78,6 +78,7 @@ def main(argv: list[str] | None = None) -> int:
     mo2 = sub.add_parser("export-mollie", help="Mollie-Zahlungen und -Abrechnungen als EXTF-Stapel")
     mo2.add_argument("--monat", required=True, help="JJJJ-MM")
     mo2.add_argument("--belege", type=Path, help="CSV der JTL-Zahlungen mit tr_-ID (ohne: direkt aus JTL holen)")
+    mo2.add_argument("--gutschriften", type=Path, help="CSV der JTL-Gutschriften (ohne: direkt aus JTL holen)")
     mo2.add_argument("--jtl-skript", type=Path, default=None)
     mo2.add_argument("--kontierung", type=Path, default=Path("config/kontierung_jtl2datev.yaml"))
     mo2.add_argument("--ziel", type=Path, default=None)
@@ -356,7 +357,7 @@ def _monat_export(args: argparse.Namespace) -> int:
         schritte.append(("Mollie-Abruf", lambda: _abruf(argparse.Namespace(
             anbieter="mollie", monat=args.monat, konto="1", ziel=Path("exports"), shop=None))))
         schritte.append(("Mollie", lambda: _export_mollie(argparse.Namespace(
-            **gemeinsam, belege=None, ziel=ordner / f"EXTF_Mollie_{args.monat}.csv"))))
+            **gemeinsam, belege=None, gutschriften=None, ziel=ordner / f"EXTF_Mollie_{args.monat}.csv"))))
         if args.otto_datei:
             schritte.append(("OTTO", lambda: _export_otto(argparse.Namespace(
                 monat=args.monat, datei=args.otto_datei, kontierung=args.kontierung, gutschriften=None,
@@ -403,9 +404,25 @@ def _export_mollie(args: argparse.Namespace) -> int:
                                       args.jtl_skript or jtl.STANDARD_SKRIPT)
     with args.belege.open(encoding="utf-8-sig", newline="") as fh:
         belege = list(csv.DictReader(fh, delimiter=";"))
+    erstattungen: list = []
+    for name in ("erstattungen.json", "rueckbelastungen.json"):
+        if (roh / name).exists():
+            erstattungen += json.loads((roh / name).read_text(encoding="utf-8"))
+    gutschriften: list = []
+    if erstattungen:
+        gs_datei = getattr(args, "gutschriften", None)
+        if not gs_datei:
+            from wsdatev import jtl
+
+            sql = jtl.sql_vorlage("mollie_gutschriften.sql", von=von - timedelta(days=1), bis=bis + timedelta(days=2))
+            gs_datei = jtl.abfrage_csv(sql, Path("exports") / "rohdaten" / "mollie" / "jtl" / f"{args.monat}_gs.csv",
+                                       args.jtl_skript or jtl.STANDARD_SKRIPT)
+        with Path(gs_datei).open(encoding="utf-8-sig", newline="") as fh:
+            gutschriften = list(csv.DictReader(fh, delimiter=";"))
     buchungen, befunde = mb.baue_buchungen(zahlungen, abrechnungen, belege, kont["mollie"],
                                            kont.get("debitor_je_zahlungsart") or {},
-                                           str((kont.get("vk") or {}).get("standard_debitor", 20000)), von, bis)
+                                           str((kont.get("vk") or {}).get("standard_debitor", 20000)), von, bis,
+                                           erstattungen, gutschriften)
     ziel = args.ziel or Path("exports") / f"EXTF_Mollie_{args.monat}.csv"
     _schreibe(ziel, kont, j, m, von, bis, buchungen, "Mollie")
     print(f"{len(buchungen)} Buchungen -> {ziel}; {len(befunde)} Warnungen")

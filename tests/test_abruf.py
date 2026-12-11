@@ -87,6 +87,10 @@ def test_mollie_zahlungen_abrechnungen_ohne_kundendaten(tmp_path):
                     {"id": "tr_1", "createdAt": "2026-10-27T10:00:00+00:00", "paidAt": "2026-10-28T10:00:00+00:00",
                      "amount": {"value": "5.00"}, "details": {"cardHolder": "X"}, "description": "geheim"},
                     {"id": "tr_0", "createdAt": "2026-08-01T10:00:00+00:00", "paidAt": "2026-08-01T10:00:00+00:00"}]}})
+            if "/refunds" in url:
+                return Antwort({"_embedded": {"refunds": [
+                    {"id": "re_1", "createdAt": "2026-10-04T11:36:00+00:00", "paymentId": "tr_9",
+                     "amount": {"value": "7.00"}, "description": "geheim"}]}})
             if "/settlements" in url:
                 return Antwort({"_embedded": {"settlements": [
                     {"id": "stl_1", "reference": "1.2610.01", "settledAt": "2026-10-14T05:00:00+00:00", "periods": {}},
@@ -98,6 +102,8 @@ def test_mollie_zahlungen_abrechnungen_ohne_kundendaten(tmp_path):
     z = (abl.ordner / "zahlungen.json").read_text(encoding="utf-8")
     assert "cardHolder" not in z and "geheim" not in z and "tr_1" in z
     assert "stl_1" in (abl.ordner / "abrechnungen.json").read_text(encoding="utf-8")
+    e = (abl.ordner / "erstattungen.json").read_text(encoding="utf-8")
+    assert "re_1" in e and "geheim" not in e
 
 
 def test_kaufland_signatur_testvektor_form_und_ablauf(tmp_path):

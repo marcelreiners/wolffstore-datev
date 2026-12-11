@@ -6,7 +6,8 @@ Abgelegt werden
 - ``zahlungen.json``: Zahlungen (nur id, Betrag, Status, Methode, Zeiten, Settlement, Erstattet/Rückbelastet),
   keine Kunden- oder Kartendaten;
 - ``abrechnungen.json``: Settlements mit Referenz, Datum, Betrag und Perioden (Umsatz/Kosten);
-- ``bewegungen.json``: Saldo-Bewegungen der Balances API (zur Kontrolle).
+- ``bewegungen.json``: Saldo-Bewegungen der Balances API (zur Kontrolle);
+- ``erstattungen.json`` / ``rueckbelastungen.json``: Refunds und Chargebacks (id, Betrag, Zeit, Zahlung).
 Die Listen kommen neueste zuerst; wir blättern, bis wir vor dem Zeitraum sind.
 """
 
@@ -23,6 +24,7 @@ VORLAUF_TAGE = 1
 NACHLAUF_TAGE = 1
 ZAHLUNG_FELDER = ("id", "amount", "status", "method", "createdAt", "paidAt", "settlementId", "settlementAmount",
                   "amountRefunded", "amountChargedBack", "mode")
+RUECK_FELDER = ("id", "amount", "status", "createdAt", "paymentId", "settlementId", "settlementAmount")
 ABRECHNUNG_FELDER = ("id", "reference", "settledAt", "createdAt", "status", "amount", "periods", "invoiceId")
 
 
@@ -77,6 +79,14 @@ def abrechnungen(session: HttpSession, key: str, start: datetime, ende: datetime
     return out
 
 
+def rueckzahlungen(session: HttpSession, key: str, pfad: str, start: datetime,
+                   ende: datetime) -> list[dict[str, Any]]:
+    """Refunds (pfad 'refunds') oder Chargebacks (pfad 'chargebacks') mit createdAt im Zeitraum."""
+    alle = _blaettern(session, key, pfad, pfad, start, lambda t: _zeit(t.get("createdAt")))
+    return [{f: t[f] for f in RUECK_FELDER if f in t} for t in alle
+            if t.get("createdAt") and start <= _zeit(t["createdAt"]) < ende]
+
+
 def abrufen(session: HttpSession, key: str, monat: str, ablage: Ablage) -> int:
     start, ende = monat_grenzen(monat)
     start, ende = start - timedelta(days=VORLAUF_TAGE), ende + timedelta(days=NACHLAUF_TAGE)
@@ -86,6 +96,10 @@ def abrufen(session: HttpSession, key: str, monat: str, ablage: Ablage) -> int:
     ablage.schreibe_json("zahlungen.json", za, len(za))
     ablage.schreibe_json("abrechnungen.json", ab, len(ab))
     ablage.schreibe_json("bewegungen.json", bw, len(bw))
-    ablage.abschliessen(quelle="Mollie API v2 (payments, settlements, balances/primary/transactions)",
+    er = rueckzahlungen(session, key, "refunds", start, ende)
+    rb = rueckzahlungen(session, key, "chargebacks", start, ende)
+    ablage.schreibe_json("erstattungen.json", er, len(er))
+    ablage.schreibe_json("rueckbelastungen.json", rb, len(rb))
+    ablage.abschliessen(quelle="Mollie API v2 (payments, settlements, refunds, chargebacks, balances/primary/transactions)",
                         von=iso_z(start), bis=iso_z(ende))
     return len(za)

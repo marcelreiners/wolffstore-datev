@@ -6,7 +6,11 @@ Nachgebaut nach dem JTL2Datev-Stapel 10/2026:
 - Je Abrechnung (Datum settledAt): Kosten „Invoice Compensation“ als eigene Zeile, übrige Kosten
   zusammengefasst als „Withheld transaction fees“ (5912, BU 94); Auszahlung -> 1465, Belegfeld 1 =
   Settlement-Referenz mit '-' statt '.'.
-Noch nicht nachgebaut (Warnung): Rückbelastungen/Erstattungen, 1703-Zeilen.
+- Erstattung/Rückbelastung (Datum createdAt, deutsche Zeit) -> Debitor H; Belegfeld 1 = JTL-Gutschrift
+  (zuerst über die Mollie-ID der Rechnungszahlung, sonst gleicher Betrag am selben Tag), sonst die Mollie-ID.
+  Debitor nach der Rechnung der Gutschrift, sonst Standard. Die negative Umsatzzeile im Settlement wird
+  nicht gebucht (sie ist in der Auszahlung verrechnet).
+Nicht nachgebaut: bis 04/2026 buchte JTL2Datev „Invoice Compensation“ auf 1703; seit 05/2026 wie hier 5912.
 """
 
 from __future__ import annotations
@@ -50,17 +54,11 @@ def _kosten(abrechnung: dict[str, Any]) -> list[dict[str, Any]]:
     return out
 
 
-def _umsatz(abrechnung: dict[str, Any]) -> list[dict[str, Any]]:
-    out = []
-    for jahr in (abrechnung.get("periods") or {}).values():
-        for periode in jahr.values():
-            out.extend(periode.get("revenue") or [])
-    return out
-
-
 def baue_buchungen(zahlungen: Iterable[dict[str, Any]], abrechnungen: Iterable[dict[str, Any]],
                    belege: Iterable[dict[str, str]], konten: dict[str, Any], debitor_je_zahlungsart: dict[str, str],
-                   standard_debitor: str, von: date, bis: date) -> tuple[list[Buchung], list[Befund]]:
+                   standard_debitor: str, von: date, bis: date,
+                   erstattungen: Iterable[dict[str, Any]] = (), gutschriften: Iterable[dict[str, str]] = ()
+                   ) -> tuple[list[Buchung], list[Befund]]:
     k = {a: str(b) for a, b in konten.items()}
     nach_tx = {b["transaktion_id"].strip(): b for b in belege if b.get("transaktion_id")}
     buchungen: list[Buchung] = []
@@ -93,6 +91,38 @@ def baue_buchungen(zahlungen: Iterable[dict[str, Any]], abrechnungen: Iterable[d
             beleg = b.get("belegnr") or z["id"]
         buche(betrag, debitor, tag, beleg, f"{beleg} Mollie")
 
+    def debitor_von(b: dict[str, str]) -> str:
+        kd = (b.get("kunden_debitor") or "").strip()
+        if kd not in ("", "0"):
+            return kd
+        return debitor_je_zahlungsart.get((b.get("zahlungsart") or "").strip()) or standard_debitor
+
+    offen = list(gutschriften)
+    for e in sorted(erstattungen, key=lambda x: x.get("createdAt") or ""):
+        if not e.get("createdAt") or (e.get("status") in ("failed", "canceled")):
+            continue
+        tag = _tag(e["createdAt"])
+        if not (von <= tag <= bis):
+            continue
+        betrag = abs(_wert(e.get("amount")))
+        pid = e.get("paymentId") or ""
+        treffer = [g for g in offen if pid and (g.get("transaktion_id") or "").strip() == pid
+                   and abs(Decimal(g.get("betrag") or "0")) == betrag]
+        if not treffer:
+            treffer = [g for g in offen if abs(Decimal(g.get("betrag") or "0")) == betrag
+                       and (g.get("datum") or "")[:10] == tag.isoformat()]
+        if len(treffer) > 1:
+            befunde.append(Befund("hinweis", f"Mollie-Erstattung {e.get('id')}: {len(treffer)} passende "
+                                  "Gutschriften, erste genommen", betrag))
+        if treffer:
+            g = treffer[0]
+            offen.remove(g)
+            debitor, beleg = debitor_von(g), g.get("gutschrift") or e.get("id", "")
+        else:
+            befunde.append(Befund("warnung", f"Mollie-Erstattung {e.get('id')} ohne JTL-Gutschrift", betrag))
+            debitor, beleg = standard_debitor, e.get("id", "")
+        buche(-betrag, debitor, tag, beleg, f"{beleg} Mollie Erstattung")
+
     for a in abrechnungen:
         if not a.get("settledAt"):
             continue
@@ -106,10 +136,6 @@ def baue_buchungen(zahlungen: Iterable[dict[str, Any]], abrechnungen: Iterable[d
                 kompensation += brutto
             else:
                 gebuehren += brutto
-        for r in _umsatz(a):
-            if _wert(r.get("amountGross")) < 0:
-                befunde.append(Befund("warnung", f"Abrechnung {a.get('reference')}: {r.get('description')} "
-                                      "(Erstattung/Rückbelastung) noch nicht nachgebaut", _wert(r.get("amountGross"))))
         bu = k.get("gebuehren_bu", "")
         buche(-_rund(kompensation), k["gebuehren"], tag, "", "Invoice Compensation", bu)
         buche(-_rund(gebuehren), k["gebuehren"], tag, "", "Withheld transaction fees", bu)
