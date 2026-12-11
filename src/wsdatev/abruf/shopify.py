@@ -2,7 +2,7 @@
 
 Zugang: eigene App im Shopify Dev Dashboard (seit 01.01.2026 der Weg für eigene Shops), Scope
 ``read_shopify_payments_payouts``, im Shop installiert. Windows-Anmeldeinformationsverwaltung,
-Dienst ``wsdatev-shopify``: Benutzer = Client-ID, Passwort = Client-Secret. Die Shop-Adresse
+Dienst ``wsdatev-shopify-lesen`` (eigene Lese-App, NICHT die Connector-App): Benutzer = Client-ID, Passwort = Client-Secret. Die Shop-Adresse
 (xxx.myshopify.com) kommt über ``--shop``. Das Zugriffstoken holen wir bei jedem Lauf per
 Client-Credentials-Grant (gilt 24 h) und speichern es nicht.
 

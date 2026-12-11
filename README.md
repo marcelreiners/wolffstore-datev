@@ -63,7 +63,7 @@ Einzelne Module: `export-vk`, `export-amazon`, `abruf paypal` + `export-paypal`,
 Abgleich mit JTL2Datev: `python -m wsdatev compare <alt.csv> <neu.csv> --bericht abgleich.csv`.
 
 Zugänge liegen in der Windows-Anmeldeinformationsverwaltung (`wsdatev-paypal`, später
-`wsdatev-kaufland`, `wsdatev-mollie`, `wsdatev-shopify`), die JTL-Datenbank wird nur lesend über
+`wsdatev-kaufland`, `wsdatev-mollie`, `wsdatev-shopify-lesen`), die JTL-Datenbank wird nur lesend über
 `C:\Sammelordner_Team\_tools\jtl_query.ps1 -Ziel WS` angesprochen.
 
 ## Aufbau

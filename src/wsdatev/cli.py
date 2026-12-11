@@ -203,7 +203,7 @@ def _abruf(args: argparse.Namespace) -> int:
     if args.anbieter == "shopify":
         from wsdatev.abruf import shopify
 
-        c = get_credential("wsdatev-shopify")
+        c = get_credential("wsdatev-shopify-lesen")
         abl = Ablage(args.ziel, "shopify", "haupt", args.monat)
         shop = args.shop or (lade_kontierung(Path("config/kontierung_jtl2datev.yaml")).get("shopify") or {}).get("shop")
         if not shop:
