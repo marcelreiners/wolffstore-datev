@@ -6,13 +6,14 @@ JTL2Datev-Stapel „EBayPay_wolffstore_gmbh“ 10/2026:
 - Belegfeld 1: JTL-Rechnung zur eBay-Bestellnummer, ohne Rechnung die JTL-Auftragsnummer, sonst die
   eBay-Bestellnummer; bei Erstattung die Gutschrift der Rechnung (gleicher Betrag, sonst die erste).
 - Gebühren ohne Bestellung (NON_SALE_CHARGE, SHIPPING_LABEL): je Tag verdichtet „Gebuehr kumuliert TT.MM.JJJJ“,
-  außer OTHER_FEES (Monatsrechnung): eigene Zeile, Text = transactionMemo.
+  saldiert über alle feeTypes je UTC-Tag; außer der Monatsrechnung (transactionMemo INVOICE…): eigene Zeile.
 - ADJUSTMENT: Gebührenkonto ohne BU, „interner Transfer (Gebühren)“.
 - TRANSFER (Bankeinzug aufs Guthaben): Bankkonto, „Bankeinzug“, Belegfeld 1 = payoutId der Transaktion.
-- DISPUTE: Einbehaltkonto (1371) „Einbehalt“; CREDIT mit Referenz CASE_ID: 1371 „Einbehalt Rückbuchung“.
+- DISPUTE: Einbehaltkonto (1371) „Einbehalt“; CREDIT mit Referenz CASE_ID oder PAYMENTS_DISPUTE_ID:
+  1371 „Einbehalt Rückbuchung“.
 - Auszahlung (payouts): Bankkonto H, Belegfeld 1 = Payout-ID, „Auszahlung“.
 Datum: transactionDate in US-Pazifikzeit (wie JTL2Datev, auch für die Monatszugehörigkeit), payoutDate in
-deutscher Zeit. Abgeglichen mit 09 und 10/2026.
+deutscher Zeit. Abgeglichen mit 01–10/2026.
 """
 
 from __future__ import annotations
@@ -76,6 +77,7 @@ def baue_buchungen(transaktionen: Iterable[dict[str, Any]], auszahlungen: Iterab
                                      bu_schluessel=bu, wkz=""))
 
     kumuliert: dict[date, Decimal] = defaultdict(Decimal)
+    kumuliert_datum: dict[date, date] = {}
     for t in sorted(transaktionen, key=lambda x: (x.get("transactionDate") or "", x.get("transactionId") or "")):
         if not t.get("transactionDate"):
             continue
@@ -103,7 +105,8 @@ def baue_buchungen(transaktionen: Iterable[dict[str, Any]], auszahlungen: Iterab
                 beleg = (g or re).get("belegnr", "")
             else:
                 beleg = re.get("belegnr", "")
-            fall = any((r.get("referenceType") or "").upper() == "CASE_ID" for r in t.get("references") or [])
+            fall = any((r.get("referenceType") or "").upper() in ("CASE_ID", "PAYMENTS_DISPUTE_ID")
+                       for r in t.get("references") or [])
             if typ == "DISPUTE":
                 # Einbehalt bei Zahlungsstreit (so JTL2Datev): Einbehaltkonto, ohne BU
                 buche(v * betrag, k["einbehalt"], tag, beleg, "Einbehalt")
@@ -126,15 +129,20 @@ def baue_buchungen(transaktionen: Iterable[dict[str, Any]], auszahlungen: Iterab
             buche(v * betrag, k["bank"], tag, str(t.get("payoutId") or ""), "Bankeinzug")
         elif typ == "ADJUSTMENT":
             buche(v * betrag, k["gebuehren"], tag, "", "interner Transfer (Gebühren)")
-        elif typ == "NON_SALE_CHARGE" and (t.get("feeType") or "").upper() == "OTHER_FEES":
+        elif typ == "NON_SALE_CHARGE" and (t.get("transactionMemo") or "").upper().startswith("INVOICE"):
             buche(v * betrag, k["gebuehren"], tag, "", t.get("transactionMemo") or "eBay Rechnung", gebuehren_bu)
         elif typ in ("NON_SALE_CHARGE", "SHIPPING_LABEL"):
-            kumuliert[tag] += v * betrag
+            # JTL2Datev saldiert alle Gebühren ohne Bestellung je UTC-Tag; Belegdatum = Pazifik-Datum
+            utc_tag = _tag(t["transactionDate"], ZoneInfo("UTC"))
+            if utc_tag not in kumuliert_datum:
+                kumuliert_datum[utc_tag] = tag
+            kumuliert[utc_tag] += v * betrag
         elif typ in ("WITHDRAWAL", "PAYOUT"):
             continue  # kommt über die Auszahlungsliste
         else:
             befunde.append(Befund("warnung", f"eBay-Typ {typ} ({t.get('transactionId')}) nicht gebucht", v * betrag))
-    for tag, summe in sorted(kumuliert.items()):
+    for utc_tag, summe in sorted(kumuliert.items()):
+        tag = kumuliert_datum[utc_tag]
         buche(summe, k["gebuehren"], tag, "", f"Gebuehr kumuliert {tag:%d.%m.%Y}", gebuehren_bu)
     for p in auszahlungen:
         if not p.get("payoutDate") or (p.get("payoutStatus") or "SUCCEEDED") in ("FAILED", "REVERSED"):

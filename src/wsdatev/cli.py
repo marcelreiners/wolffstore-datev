@@ -96,6 +96,8 @@ def main(argv: list[str] | None = None) -> int:
     eb.add_argument("--monat", required=True, help="JJJJ-MM")
     eb.add_argument("--konto", default="1", help="eBay-Konto (1 = wolffstore_gmbh)")
     eb.add_argument("--belege", type=Path, help="CSV der JTL-Belege (ohne: direkt aus JTL holen)")
+    eb.add_argument("--stand", default=None, help="Stichtag JJJJ-MM-TT: nur Rechnungen/Gutschriften, die an diesem "
+                    "Tag schon existierten (für Nachläufe und Abgleich mit alten Stapeln); Standard heute")
     eb.add_argument("--jtl-skript", type=Path, default=None)
     eb.add_argument("--kontierung", type=Path, default=Path("config/kontierung_jtl2datev.yaml"))
     eb.add_argument("--ziel", type=Path, default=None)
@@ -398,11 +400,11 @@ def _monat_export(args: argparse.Namespace) -> int:
                 anbieter="mollie", monat=args.monat, konto="1", ziel=Path("exports"), shop=None))))
         schritte.append(("Mollie", lambda: _export_mollie(argparse.Namespace(
             **gemeinsam, belege=None, gutschriften=None, ziel=ordner / f"EXTF_Mollie_{args.monat}.csv"))))
-        if not args.ohne_abruf:
-            schritte.append(("Shopify-Abruf", lambda: _abruf(argparse.Namespace(
-                anbieter="shopify", monat=args.monat, konto="1", ziel=Path("exports"), shop=None))))
-        schritte.append(("Shopify", lambda: _export_shopify(argparse.Namespace(
-            **gemeinsam, belege=None, ziel=ordner / f"EXTF_Shopify_{args.monat}.csv"))))
+        # Shopify vorerst ohne automatischen Abruf: der Shop gehört zur Organisation des Shopify-JTL-Connectors;
+        # wiederholte Anmeldeversuche sind dort ausdrücklich unerwünscht. Export nur, wenn Rohdaten vorliegen.
+        if (Path("exports") / "rohdaten" / "shopify" / "haupt" / args.monat / "transaktionen.json").exists():
+            schritte.append(("Shopify", lambda: _export_shopify(argparse.Namespace(
+                **gemeinsam, belege=None, ziel=ordner / f"EXTF_Shopify_{args.monat}.csv"))))
         if not args.ohne_abruf:
             schritte.append(("eBay-Abruf", lambda: _abruf(argparse.Namespace(
                 anbieter="ebay", monat=args.monat, konto="1", ziel=Path("exports"), shop=None))))
@@ -428,7 +430,7 @@ def _monat_export(args: argparse.Namespace) -> int:
         print(f"{name}: {status}")
     if args.teil != 1 and not args.otto_datei:
         protokoll.append("Hinweis: OTTO ausgelassen (--otto-datei fehlt).")
-    protokoll.append("Nicht automatisch: Kaufland (gesperrt), Billbee.")
+    protokoll.append("Nicht automatisch: Kaufland (gesperrt), Shopify (Zugang wird geklärt), Billbee.")
     (ordner / "protokoll.txt").write_text("\n".join(protokoll) + "\n", encoding="utf-8")
     print(f"Protokoll: {ordner / 'protokoll.txt'}")
     return gesamt
@@ -503,7 +505,11 @@ def _export_ebay(args: argparse.Namespace) -> int:
     if not args.belege:
         from wsdatev import jtl
 
-        sql = jtl.sql_vorlage("ebay_belege.sql", von=von - timedelta(days=90), bis=bis + timedelta(days=10))
+        from datetime import date as _date
+
+        stand = (_date.fromisoformat(args.stand) if getattr(args, "stand", None) else _date.today()) + timedelta(days=1)
+        sql = jtl.sql_vorlage("ebay_belege.sql", von=von - timedelta(days=90), bis=bis + timedelta(days=10),
+                              stand=stand)
         args.belege = jtl.abfrage_csv(sql, Path("exports") / "rohdaten" / "ebay" / "jtl" / f"{args.monat}.csv",
                                       args.jtl_skript or jtl.STANDARD_SKRIPT)
     with args.belege.open(encoding="utf-8-sig", newline="") as fh:
