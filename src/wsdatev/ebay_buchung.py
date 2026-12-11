@@ -3,10 +3,11 @@ JTL2Datev-Stapel „EBayPay_wolffstore_gmbh“ 10/2026:
 - SALE: Bruttobetrag (totalFeeBasisAmount) -> Debitor S; Gebühren eigene Zeile Gebührenkonto H, BU 9.
 - REFUND (und DISPUTE): Brutto -> Debitor H; zurückerstattete Gebühren Gebührenkonto S, BU 9.
 - CREDIT (Storno einer Erstattung): Brutto -> Debitor S, Gebühr ebenfalls S (so JTL2Datev).
-- Belegfeld 1: JTL-Rechnung zur eBay-Bestellnummer, ohne Rechnung die JTL-Auftragsnummer, sonst die
-  eBay-Bestellnummer; bei Erstattung die Gutschrift der Rechnung (gleicher Betrag, sonst die erste).
+- Belegfeld 1: JTL-Rechnung zur eBay-Bestellnummer (gültige vor stornierter), ohne Rechnung die JTL-Auftragsnummer,
+  sonst die eBay-Bestellnummer; bei Erstattung die Gutschrift der Rechnung (gleicher Betrag, sonst die erste), bei
+  stornierter Rechnung deren Storno-Gutschrift.
 - Gebühren ohne Bestellung (NON_SALE_CHARGE, SHIPPING_LABEL): je Tag verdichtet „Gebuehr kumuliert TT.MM.JJJJ“,
-  saldiert über alle feeTypes je UTC-Tag; außer der Monatsrechnung (transactionMemo INVOICE…): eigene Zeile.
+  saldiert über alle feeTypes je (UTC-Tag, Pazifik-Tag), Offsite-Gebühren je Pazifik-Tag; außer der Monatsrechnung (transactionMemo INVOICE…): eigene Zeile.
 - ADJUSTMENT: Gebührenkonto ohne BU, „interner Transfer (Gebühren)“.
 - TRANSFER (Bankeinzug aufs Guthaben): Bankkonto, „Bankeinzug“, Belegfeld 1 = payoutId der Transaktion.
 - DISPUTE: Einbehaltkonto (1371) „Einbehalt“; CREDIT mit Referenz CASE_ID oder PAYMENTS_DISPUTE_ID:
@@ -64,8 +65,11 @@ def baue_buchungen(transaktionen: Iterable[dict[str, Any]], auszahlungen: Iterab
         if b.get("art") == "GS":
             gs_je_rechnung[b.get("rechnung", "")].append(b)
         elif b.get("ext_auftrag"):
+            # Vorrang: gültige Rechnung > stornierte Rechnung > Auftrag (AU)
+            def rang(x: dict[str, str]) -> int:
+                return 0 if x.get("art") == "AU" else (1 if x.get("storniert") == "1" else 2)
             alt = re_je_auftrag.get(b["ext_auftrag"].strip())
-            if alt is None or (alt.get("art") == "AU" and b.get("art") == "RE"):
+            if alt is None or rang(b) > rang(alt):
                 re_je_auftrag[b["ext_auftrag"].strip()] = b
     buchungen: list[Buchung] = []
     befunde: list[Befund] = []
@@ -76,8 +80,7 @@ def baue_buchungen(transaktionen: Iterable[dict[str, Any]], auszahlungen: Iterab
                                      gegenkonto=gegen, belegdatum=tag, belegfeld1=beleg[:36], buchungstext=text[:60],
                                      bu_schluessel=bu, wkz=""))
 
-    kumuliert: dict[date, Decimal] = defaultdict(Decimal)
-    kumuliert_datum: dict[date, date] = {}
+    kumuliert: dict[tuple[date, date], Decimal] = defaultdict(Decimal)
     for t in sorted(transaktionen, key=lambda x: (x.get("transactionDate") or "", x.get("transactionId") or "")):
         if not t.get("transactionDate"):
             continue
@@ -97,6 +100,8 @@ def baue_buchungen(transaktionen: Iterable[dict[str, Any]], auszahlungen: Iterab
             brutto = _w(t.get("totalFeeBasisAmount")) or (betrag + gebuehr if v > 0 else betrag - gebuehr)
             if re is None:
                 beleg = auftrag or t.get("transactionId", "")
+            elif typ == "REFUND" and re.get("storniert") == "1" and re.get("storno_gs"):
+                beleg = re["storno_gs"]  # stornierte Rechnung ohne Ersatz: Erstattung auf die Storno-Gutschrift
             elif typ == "REFUND" and re.get("rechnung"):
                 offen = gs_je_rechnung.get(re.get("rechnung", ""), [])
                 g = next((x for x in offen if abs(_w(x.get("betrag"))) == brutto), offen[0] if offen else None)
@@ -132,17 +137,17 @@ def baue_buchungen(transaktionen: Iterable[dict[str, Any]], auszahlungen: Iterab
         elif typ == "NON_SALE_CHARGE" and (t.get("transactionMemo") or "").upper().startswith("INVOICE"):
             buche(v * betrag, k["gebuehren"], tag, "", t.get("transactionMemo") or "eBay Rechnung", gebuehren_bu)
         elif typ in ("NON_SALE_CHARGE", "SHIPPING_LABEL"):
-            # JTL2Datev saldiert alle Gebühren ohne Bestellung je UTC-Tag; Belegdatum = Pazifik-Datum
+            # JTL2Datev saldiert Gebühren ohne Bestellung je (UTC-Tag, Pazifik-Tag); „Promoted Offsite fee“
+            # (OTHER_FEES) nach Pazifik-Tag. Exakt lässt sich die alte Gruppierung nicht nachbauen (Monatssaldo gleich).
             utc_tag = _tag(t["transactionDate"], ZoneInfo("UTC"))
-            if utc_tag not in kumuliert_datum:
-                kumuliert_datum[utc_tag] = tag
-            kumuliert[utc_tag] += v * betrag
+            if (t.get("feeType") or "").upper() == "OTHER_FEES":
+                utc_tag = tag
+            kumuliert[(utc_tag, tag)] += v * betrag
         elif typ in ("WITHDRAWAL", "PAYOUT"):
             continue  # kommt über die Auszahlungsliste
         else:
             befunde.append(Befund("warnung", f"eBay-Typ {typ} ({t.get('transactionId')}) nicht gebucht", v * betrag))
-    for utc_tag, summe in sorted(kumuliert.items()):
-        tag = kumuliert_datum[utc_tag]
+    for (_, tag), summe in sorted(kumuliert.items(), key=lambda x: (x[0][1], x[0][0])):
         buche(summe, k["gebuehren"], tag, "", f"Gebuehr kumuliert {tag:%d.%m.%Y}", gebuehren_bu)
     for p in auszahlungen:
         if not p.get("payoutDate") or (p.get("payoutStatus") or "SUCCEEDED") in ("FAILED", "REVERSED"):

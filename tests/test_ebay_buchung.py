@@ -70,3 +70,24 @@ def test_september_bankeinzug_und_zahlungsstreit():
                  ("20400", "H", "60.00", "44-4-4", "", "44-4-4 eBay Erstattung"),
                  ("1371", "S", "60.00", "44-4-4", "", "Einbehalt Rückbuchung")]
     assert not f
+
+
+def test_stornierte_rechnung_und_gebuehren_gruppen():
+    tx = [_t(1, "SALE", "CREDIT", "9.00", "2026-06-10T12:00:00.000Z", "55-5-5", "1.00", "10.00"),
+          _t(2, "REFUND", "DEBIT", "9.00", "2026-06-12T12:00:00.000Z", "55-5-5", "1.00", "10.00"),
+          _t(3, "SALE", "CREDIT", "9.00", "2026-06-10T13:00:00.000Z", "66-6-6", "1.00", "10.00"),
+          # 14.06. Pazifik: einmal vor, einmal nach Mitternacht UTC -> zwei Zeilen gleichen Datums
+          _t(4, "NON_SALE_CHARGE", "DEBIT", "2.00", "2026-06-14T20:00:00.000Z", feeType="AD_FEE"),
+          _t(5, "NON_SALE_CHARGE", "DEBIT", "3.00", "2026-06-15T02:00:00.000Z", feeType="AD_FEE"),
+          _t(6, "NON_SALE_CHARGE", "DEBIT", "0.50", "2026-06-15T02:30:00.000Z", feeType="OTHER_FEES")]
+    belege = [{"art": "RE", "belegnr": "RE/9", "rechnung": "RE/9", "ext_auftrag": "55-5-5", "storniert": "1",
+               "storno_gs": "SR9"},
+              {"art": "RE", "belegnr": "RE/7", "rechnung": "RE/7", "ext_auftrag": "66-6-6", "storniert": "1",
+               "storno_gs": "SR7"},
+              {"art": "RE", "belegnr": "RE/8", "rechnung": "RE/8", "ext_auftrag": "66-6-6", "storniert": "0"}]
+    b, f = eb.baue_buchungen(tx, [], belege, KONTEN, date(2026, 6, 1), date(2026, 6, 30))
+    z = [(x.belegdatum.day, x.gegenkonto, x.soll_haben, str(x.umsatz), x.belegfeld1) for x in b]
+    assert z == [(10, "20400", "S", "10.00", "RE/9"), (10, "5902", "H", "1.00", "RE/9"),
+                 (10, "20400", "S", "10.00", "RE/8"), (10, "5902", "H", "1.00", "RE/8"),
+                 (12, "20400", "H", "10.00", "SR9"), (12, "5902", "S", "1.00", "SR9"),
+                 (14, "5902", "H", "2.50", ""), (14, "5902", "H", "3.00", "")]
