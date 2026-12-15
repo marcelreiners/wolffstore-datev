@@ -545,7 +545,9 @@ def _export_billbee(args: argparse.Namespace) -> int:
     kont = lade_kontierung(args.kontierung)
     roh = Path("exports") / "rohdaten" / "billbee" / "haupt" / args.monat
     rechnungen = json.loads((roh / "rechnungen.json").read_text(encoding="utf-8"))
-    buchungen, hinweise = bb.baue_buchungen(rechnungen, kont["billbee"], von, bis)
+    auf_pfad = roh / "auftraege.json"
+    auftraege = bb.auftragsdaten(json.loads(auf_pfad.read_text(encoding="utf-8"))) if auf_pfad.exists() else {}
+    buchungen, hinweise = bb.baue_buchungen(rechnungen, kont["billbee"], von, bis, auftraege=auftraege)
     ziel = args.ziel or Path("exports") / f"EXTF_Billbee_{args.monat}.csv"
     _schreibe(ziel, kont, j, m, von, bis, buchungen, "Billbee")
     print(f"{len(buchungen)} Buchungen -> {ziel}; {len(hinweise)} Hinweise")

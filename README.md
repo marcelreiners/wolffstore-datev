@@ -20,7 +20,7 @@ Plan und Hintergrund: Claude Doc „JTL2Datev ersetzen: Analyse und Vorschlag Ei
 | eBay | Sell Finances API mit Signatur (`ebay-anmelden`, `ebay-signaturschluessel`, `abruf ebay`, `export-ebay`) | fertig; 01–10/2026 abgeglichen, 5902-Saldo centgenau |
 | Zalando | `zalando_buchung` (nach Stapel 08/2025) | vorbereitet; seit 02/2026 nicht genutzt |
 | Stripe | – | 2026 kaum Umsätze (3 Zahlungen Shop 80) |
-| Billbee (wolffstore_gmbh) | Billbee-Rechnungen + DATEV-Export aus Billbee | später (eigenes Modul) |
+| Billbee (wolffstore_gmbh) | Billbee API orders/invoices + orders (`abruf billbee`, `export-billbee`) | fertig; 07–11/2026 mit altem Billbee-Export abgeglichen, centgenau (Leistungsdatum: siehe offene Punkte Nr. 25) |
 
 Offene Konten-/Zuordnungsfragen für den Steuerberater: `docs/offene-punkte-steuerberater.md`.
 

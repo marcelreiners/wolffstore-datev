@@ -31,9 +31,29 @@ def ist_gutschrift(r: dict[str, Any]) -> bool:
         str(r.get("Type") or "").lower() in ("creditnote", "cancellation", "storno", "2")
 
 
+def auftragsdaten(auftraege: Iterable[dict[str, Any]]) -> dict[Any, tuple[date | None, date | None]]:
+    """BillBeeOrderId -> (Versanddatum, Rechnungsdatum des Auftrags). Datum wie von Billbee geliefert
+    (ohne Zeitzonenumrechnung; so stimmt es mit dem alten Export überein)."""
+    return {a.get("BillBeeOrderId"): (_datum(a.get("ShippedAt")), _datum(a.get("InvoiceDate")))
+            for a in auftraege if a.get("BillBeeOrderId") is not None}
+
+
+def leistungsdatum(r: dict[str, Any], tag: date, gs: bool,
+                   auftraege: dict[Any, tuple[date | None, date | None]]) -> date:
+    """Wie der alte Billbee-Export: das frühere von Rechnungsdatum und Versanddatum; bei Gutschriften
+    zählt das Rechnungsdatum der ursprünglichen Rechnung des Auftrags."""
+    versand, auftrag_rechnung = auftraege.get(r.get("BillbeeId"), (None, None))
+    basis = (auftrag_rechnung or tag) if gs else tag
+    return min(basis, versand) if versand else basis
+
+
 def baue_buchungen(rechnungen: Iterable[dict[str, Any]], konten: dict[str, Any], von: date, bis: date,
-                   ausschluss_bestellungen: set[str] | None = None) -> tuple[list[Buchung], list[str]]:
+                   ausschluss_bestellungen: set[str] | None = None,
+                   auftraege: dict[Any, tuple[date | None, date | None]] | None = None,
+                   ) -> tuple[list[Buchung], list[str]]:
+    """Die API liefert die Bestellnummer von Gutschriften bereits mit „-GS“."""
     k = {a: str(b) for a, b in konten.items()}
+    auftraege = auftraege or {}
     aus = ausschluss_bestellungen or set()
     out: list[Buchung] = []
     hinweise: list[str] = []
@@ -51,11 +71,11 @@ def baue_buchungen(rechnungen: Iterable[dict[str, Any]], konten: dict[str, Any],
             continue
         land = str(r.get("ShippingCountry") or "DE").upper()
         gegen = k["erloese"] if land in EU else k["erloese_drittland"]
-        leistung = next((_datum(r.get(f)) for f in ("ServiceDate", "DeliveryDate", "ShippedAt", "ShipDate",
-                                                    "OrderDate") if r.get(f)), tag)
+        leistung = leistungsdatum(r, tag, gs, auftraege)
+        auftrag = bestellung + ("-GS" if gs and bestellung and not bestellung.endswith("-GS") else "")
         extra = {"EU-Land und UStID (Bestimmung)": land, "Zusatzinformation - Art 1": "DistrCtryCode",
                  "Zusatzinformation- Inhalt 1": k.get("versandland", "DE"),
-                 "Auftragsnummer": bestellung + ("-GS" if gs and bestellung else ""),
+                 "Auftragsnummer": auftrag,
                  "Herkunft-Kz": "WK", "Festschreibung": "1",
                  "Leistungsdatum": leistung.strftime("%d%m%Y") if leistung else ""}
         out.append(Buchung(umsatz=betrag, soll_haben="H" if gs else "S", konto=k["debitor"], gegenkonto=gegen,

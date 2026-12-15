@@ -18,11 +18,11 @@ from .basis import Ablage, HttpSession, monat_grenzen, pruefe
 
 API = "https://app.billbee.io/api/v1"
 SEITE = 250
-FELDER = ("InvoiceNumberPrefix", "InvoiceNumber", "InvoiceNumberPostfix", "InvoiceDate", "TotalGross", "TotalNet",
-          "Currency", "OrderNumber", "ShopName", "ShippingCountry", "VatMode", "PayDate", "IsCancelation",
-          "CancelationOfInvoiceNumber", "Type", "OrderDate", "ShippedAt", "ShipDate",
-          "DeliveryDate", "ServiceDate")
-POS_FELDER = ("TotalGross", "TotalNet", "TotalVat", "VatRate", "Quantity")
+# Tatsächliche Felder der API (geprüft 15.12.2026). Personenbezogene Felder (Name, Firma, E-Mail,
+# Kunden-/Debitornummer, USt-ID des Kunden) werden bewusst nicht abgelegt.
+FELDER = ("BillbeeId", "InvoiceNumber", "Type", "InvoiceDate", "TotalGross", "TotalNet", "Currency", "OrderNumber",
+          "ShopName", "ShippingCountry", "VatMode", "VatFlags", "PayDate", "PaymentTypeId", "MerchantVatId")
+POS_FELDER = ("Position", "Amount", "TotalGrossValue", "TotalNetValue", "TotalVatAmount", "VatRate", "Sku")
 
 
 def _reduziere(r: dict[str, Any]) -> dict[str, Any]:
@@ -49,12 +49,39 @@ def rechnungen(session: HttpSession, api_key: str, user: str, passwort: str, von
         time.sleep(pause)
 
 
+AUFTRAG_FELDER = ("BillBeeOrderId", "OrderNumber", "InvoiceNumber", "InvoiceDate", "ShippedAt", "CreatedAt")
+RUECKBLICK_TAGE = 120  # Gutschriften können sich auf ältere Aufträge beziehen
+
+
+def auftraege(session: HttpSession, api_key: str, user: str, passwort: str, von: str, bis: str,
+              pause: float = 0.6) -> list[dict[str, Any]]:
+    """Aufträge (nur Nummern und Versanddatum) für das Leistungsdatum; ohne Adressen/Namen."""
+    kopf = {"X-Billbee-Api-Key": api_key, "Accept": "application/json"}
+    alle: list[dict[str, Any]] = []
+    seite = 1
+    while True:
+        r = pruefe(session.get(f"{API}/orders", headers=kopf, auth=(user, passwort), timeout=120,
+                               params={"minOrderDate": von, "maxOrderDate": bis, "page": seite, "pageSize": SEITE}),
+                   "Billbee-Aufträge").json()
+        daten = r.get("Data") or []
+        alle.extend({f: x.get(f) for f in AUFTRAG_FELDER} for x in daten)
+        gesamt = int((r.get("Paging") or {}).get("TotalPages") or 1)
+        if not daten or seite >= gesamt:
+            return alle
+        seite += 1
+        time.sleep(pause)
+
+
 def abrufen(session: HttpSession, api_key: str, user: str, passwort: str, monat: str, ablage: Ablage,
             pause: float = 0.6) -> int:
     start, ende = monat_grenzen(monat)
-    daten = rechnungen(session, api_key, user, passwort, start.date().isoformat(),
-                       (ende - timedelta(days=1)).date().isoformat(), pause)
+    # maxInvoiceDate ist exklusiv (Belege vom Monatsletzten fehlten sonst) -> bis zum Ersten des Folgemonats
+    # abrufen; baue_buchungen filtert anschließend auf den Monat.
+    daten = rechnungen(session, api_key, user, passwort, start.date().isoformat(), ende.date().isoformat(), pause)
     ablage.schreibe_json("rechnungen.json", daten, len(daten))
-    ablage.abschliessen(quelle="Billbee API orders/invoices", von=start.date().isoformat(),
+    auf = auftraege(session, api_key, user, passwort, (start - timedelta(days=RUECKBLICK_TAGE)).date().isoformat(),
+                    ende.date().isoformat(), pause)
+    ablage.schreibe_json("auftraege.json", auf, len(auf))
+    ablage.abschliessen(quelle="Billbee API orders/invoices + orders", von=start.date().isoformat(),
                         bis=(ende - timedelta(days=1)).date().isoformat())
     return len(daten)

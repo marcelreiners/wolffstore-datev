@@ -227,14 +227,26 @@ def test_billbee_rechnungen_ohne_namen_und_seiten(tmp_path):
         def get(self, url, **kw):
             assert kw["headers"]["X-Billbee-Api-Key"] == "k" and kw["auth"] == ("u", "p")
             s = kw["params"]["page"]
+            if url.endswith("/orders"):
+                assert kw["params"]["maxOrderDate"] == "2026-09-01"
+                return Antwort({"Paging": {"TotalPages": 1}, "Data": [
+                    {"BillBeeOrderId": 7, "OrderNumber": "302-1", "ShippedAt": "2026-08-01T09:00:00",
+                     "InvoiceAddress": {"LastName": "Muster"}, "Customer": {"Email": "a@b.de"}}]})
+            # maxInvoiceDate ist exklusiv -> Erster des Folgemonats
+            assert url.endswith("/orders/invoices") and kw["params"]["maxInvoiceDate"] == "2026-09-01"
             return Antwort({"Paging": {"TotalPages": 2}, "Data": [
-                {"InvoiceNumber": 27361 + s, "InvoiceDate": "2026-08-01T00:00:00", "TotalGross": 10.0,
-                 "CustomerName": "Max Muster", "Positions": [{"TotalGross": 10.0, "VatRate": 19, "Title": "x"}]}]})
+                {"InvoiceNumber": str(27361 + s), "Type": "invoice", "BillbeeId": 7,
+                 "InvoiceDate": "2026-08-01T00:00:00", "TotalGross": 10.0, "LastName": "Muster", "FirstName": "Max",
+                 "Email": "a@b.de", "CustomerNumber": 5,
+                 "Positions": [{"TotalGrossValue": 10.0, "VatRate": 19, "Title": "x"}]}]})
 
     abl = Ablage(tmp_path, "billbee", "haupt", "2026-08")
     assert billbee.abrufen(S(), "k", "u", "p", "2026-08", abl, pause=0) == 2
     t = (abl.ordner / "rechnungen.json").read_text(encoding="utf-8")
-    assert "Muster" not in t and "27363" in t and '"Title"' not in t
+    assert "Muster" not in t and "a@b.de" not in t and "27363" in t and '"Title"' not in t
+    assert "CustomerNumber" not in t and '"TotalGrossValue": 10.0' in t
+    a = (abl.ordner / "auftraege.json").read_text(encoding="utf-8")
+    assert "Muster" not in a and "a@b.de" not in a and '"ShippedAt": "2026-08-01T09:00:00"' in a
 
 
 def test_shopify_anmeldung_hmac_und_state():
