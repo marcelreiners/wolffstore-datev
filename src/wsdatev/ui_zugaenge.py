@@ -9,6 +9,7 @@ from __future__ import annotations
 import html
 import json
 import secrets
+from pathlib import Path
 from typing import Any, Callable
 
 e = html.escape
@@ -35,6 +36,9 @@ VERBINDUNGEN = [("wsdatev-ebay", "eBay-Verkäuferkonto (wolffstore_gmbh)"),
 
 _status_cache: dict[str, bool] = {}
 _anmeldung: dict[str, str] = {}
+# Shopify-state zusätzlich auf Platte, damit ein Link einen Neustart der Oberfläche übersteht
+# (Thomas installiert oft erst Stunden später). Gleiche Datei wie ``wsdatev shopify-anmelden``.
+SHOPIFY_STATE_DATEI = Path("exports") / "rohdaten" / "shopify" / "anmelde_state.txt"
 
 
 def vorhanden(name: str, holen: Callable[[str], Any]) -> bool:
@@ -126,8 +130,11 @@ def shopify_link(shop: str, holen: Callable[[str], Any]) -> str:
     from wsdatev.abruf import shopify
 
     app = holen("wsdatev-shopify-lesen")
-    _anmeldung["shopify_state"] = secrets.token_urlsafe(16)
-    return shopify.anmelde_url(shop, app.user, _anmeldung["shopify_state"])
+    state = secrets.token_urlsafe(16)
+    _anmeldung["shopify_state"] = state
+    SHOPIFY_STATE_DATEI.parent.mkdir(parents=True, exist_ok=True)
+    SHOPIFY_STATE_DATEI.write_text(state, encoding="utf-8")
+    return shopify.anmelde_url(shop, app.user, state)
 
 
 def shopify_verbinden(url: str, shop: str, holen: Callable[[str], Any], speichere: Callable[[str, str, str], int],
@@ -136,8 +143,10 @@ def shopify_verbinden(url: str, shop: str, holen: Callable[[str], Any], speicher
 
     app = holen("wsdatev-shopify-lesen")
     state = _anmeldung.get("shopify_state")
+    if not state and SHOPIFY_STATE_DATEI.exists():
+        state = SHOPIFY_STATE_DATEI.read_text(encoding="utf-8").strip()
     if not state:
-        return "Bitte zuerst den Installationslink erzeugen (der Link gilt bis die Oberfläche neu gestartet wird)."
+        return "Bitte zuerst den Installationslink erzeugen."
     code = shopify.pruefe_rueckleitung(url, app.password, state, shop)
     antwort = shopify.code_tauschen(session, shop, app.user, app.password, code)
     speichere("wsdatev-shopify-token", shop, antwort["access_token"])

@@ -87,3 +87,24 @@ def test_zugaenge_speichern_ohne_anzeige(tmp_path, monkeypatch):
         assert "Unbekannter Eintrag" in s
     finally:
         srv.shutdown()
+
+
+def test_shopify_state_uebersteht_neustart(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from urllib.parse import parse_qs, urlparse
+
+    from wsdatev import ui_zugaenge
+    from wsdatev.abruf import shopify
+
+    monkeypatch.chdir(tmp_path)
+    app = SimpleNamespace(user="cid", password="geheim")
+    link = ui_zugaenge.shopify_link("x.myshopify.com", lambda n: app)
+    state = parse_qs(urlparse(link).query)["state"][0]
+    ui_zugaenge._anmeldung.clear()  # Oberfläche neu gestartet
+    gesehen = {}
+    monkeypatch.setattr(shopify, "pruefe_rueckleitung", lambda url, sec, st, shop: gesehen.setdefault("state", st) and "c")
+    monkeypatch.setattr(shopify, "code_tauschen", lambda *a: {"access_token": "t", "scope": shopify.SCOPES})
+    msg = ui_zugaenge.shopify_verbinden("https://localhost/x", "x.myshopify.com", lambda n: app,
+                                        lambda *a: 1, None)
+    assert gesehen["state"] == state
+    assert msg.startswith("Shopify verbunden")
